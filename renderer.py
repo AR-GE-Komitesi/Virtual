@@ -100,10 +100,11 @@ class Renderer:
         """
         particle_layer = np.zeros_like(frame, dtype=np.uint8)
 
-        # Ekran sınırları içindeki parçacıkları filtrele
+        # Ekran sınırları içindeki VE görünür parçacıkları filtrele
         valid = (
             (positions[:, 0] >= 1) & (positions[:, 0] < w - 1) &
-            (positions[:, 1] >= 1) & (positions[:, 1] < h - 1)
+            (positions[:, 1] >= 1) & (positions[:, 1] < h - 1) &
+            (alphas > 0.02)  # görünmez parçacıkları atla
         )
         vpos = positions[valid].astype(np.int32)
         vcol = colors[valid]
@@ -116,19 +117,20 @@ class Renderer:
         # Alpha uygulanmış renkler (vektörize hesapla)
         acol = (vcol.astype(np.float32) * valp[:, np.newaxis]).astype(np.uint8)
 
-        # Küçük parçacıklar (r<=2): NumPy scatter — çok hızlı
+        # Küçük parçacıklar (r<=2): Merkez piksel + yarı-alpha komşular
         small = vsiz <= 2.0
         if np.any(small):
             sx = vpos[small, 0]
             sy = vpos[small, 1]
             sc = acol[small]
-            # Merkez piksel
+            # Merkez piksel — tam parlaklık
             particle_layer[sy, sx] = np.maximum(particle_layer[sy, sx], sc)
-            # 4 komşu piksel (cross pattern — küçük daire taklidi)
-            particle_layer[sy - 1, sx] = np.maximum(particle_layer[sy - 1, sx], sc)
-            particle_layer[sy + 1, sx] = np.maximum(particle_layer[sy + 1, sx], sc)
-            particle_layer[sy, sx - 1] = np.maximum(particle_layer[sy, sx - 1], sc)
-            particle_layer[sy, sx + 1] = np.maximum(particle_layer[sy, sx + 1], sc)
+            # 4 komşu piksel — yarı parlaklık (yumuşak kenar)
+            half_sc = (sc.astype(np.uint16) >> 1).astype(np.uint8)
+            particle_layer[sy - 1, sx] = np.maximum(particle_layer[sy - 1, sx], half_sc)
+            particle_layer[sy + 1, sx] = np.maximum(particle_layer[sy + 1, sx], half_sc)
+            particle_layer[sy, sx - 1] = np.maximum(particle_layer[sy, sx - 1], half_sc)
+            particle_layer[sy, sx + 1] = np.maximum(particle_layer[sy, sx + 1], half_sc)
 
         # Büyük parçacıklar (r>2): cv2.circle
         big = ~small
@@ -142,10 +144,14 @@ class Renderer:
                 color = tuple(int(c) for c in bcol[i].tolist())
                 cv2.circle(particle_layer, (cx, cy), r, color, -1, cv2.LINE_AA)
 
-        # Bloom glow efekti — parlak parçacıklar etrafında hale oluşturur
-        if len(vpos) > 10:
-            bloom = cv2.GaussianBlur(particle_layer, (11, 11), 0)
-            particle_layer = cv2.add(particle_layer, bloom)
+        # Seçici bloom — sadece parlak parçacıklar için
+        if len(vpos) > 30:
+            # Parlak pikselleri izole et (düşük değerleri sıfırla)
+            bright_mask = np.max(particle_layer, axis=2) > 40
+            bloom_src = particle_layer.copy()
+            bloom_src[~bright_mask] = 0
+            bloom = cv2.GaussianBlur(bloom_src, (7, 7), 0)
+            particle_layer = cv2.addWeighted(particle_layer, 1.0, bloom, 0.15, 0)
 
         # Additive blend
         return cv2.add(frame, particle_layer)
@@ -154,14 +160,14 @@ class Renderer:
                          armor_active: bool, cooldown_remaining: float,
                          gesture_detected: bool, particle_count: int,
                          settled_count: int, coverage: float):
-        """Alt durum çubuğu."""
+        """Alt durum çubuğu — ROI-bazlı blend (tam kopya yok)."""
         bar_h = 32
         y = h - bar_h
 
-        # Arka plan
-        overlay = canvas.copy()
-        cv2.rectangle(overlay, (0, y), (total_w, h), (15, 12, 15), -1)
-        cv2.addWeighted(overlay, 0.85, canvas, 0.15, 0, canvas)
+        # ROI-bazlı yarı saydam arka plan (canvas.copy() yerine)
+        roi = canvas[y:h, 0:total_w]
+        bar_bg = np.full_like(roi, (15, 12, 15), dtype=np.uint8)
+        cv2.addWeighted(bar_bg, 0.85, roi, 0.15, 0, canvas[y:h, 0:total_w])
 
         font = cv2.FONT_HERSHEY_SIMPLEX
         scale = 0.4

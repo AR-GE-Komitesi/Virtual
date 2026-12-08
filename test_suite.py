@@ -97,6 +97,74 @@ try:
 except Exception as e:
     print(f"[FAIL] ArmorRenderer: {e}")
 
+# TEST 8b: SuitMaterial
+try:
+    from suit_material import SuitMaterial
+    sm = SuitMaterial()
+    dummy_frame = np.random.randint(0, 255, (480, 640, 3), dtype=np.uint8)
+    dummy_mask = np.zeros((480, 640), dtype=np.uint8)
+    dummy_mask[100:400, 200:440] = 255
+    tex = sm.create_texture(dummy_frame, dummy_mask)
+    assert tex.shape == (480, 640, 3), f"Beklenmeyen boyut: {tex.shape}"
+    assert tex.dtype == np.uint8, f"Beklenmeyen tip: {tex.dtype}"
+    print(f"[OK] SuitMaterial: texture {tex.shape}")
+except Exception as e:
+    print(f"[FAIL] SuitMaterial: {e}")
+
+# TEST 8c: PanelSystem
+try:
+    from panel_system import PanelSystem
+    ps2 = PanelSystem()
+    dummy_lm = np.zeros((33, 4), dtype=np.float32)
+    dummy_lm[:, 3] = 0.9  # visibility
+    dummy_lm[11] = [200, 150, 0, 0.9]  # left shoulder
+    dummy_lm[12] = [400, 150, 0, 0.9]  # right shoulder
+    dummy_lm[23] = [220, 350, 0, 0.9]  # left hip
+    dummy_lm[24] = [380, 350, 0, 0.9]  # right hip
+    dummy_lm[13] = [140, 250, 0, 0.9]  # left elbow
+    dummy_lm[14] = [460, 250, 0, 0.9]  # right elbow
+    dummy_lm[15] = [120, 340, 0, 0.9]  # left wrist
+    dummy_lm[16] = [480, 340, 0, 0.9]  # right wrist
+    ps2.update(dummy_lm, 480, 640)
+    layer = np.zeros((480, 640, 3), dtype=np.uint8)
+    ps2.render_passive(layer)
+    ps2.render_active(layer, pulse=0.8)
+    print(f"[OK] PanelSystem: {len(ps2._lines_cache)} panel cizgisi")
+except Exception as e:
+    print(f"[FAIL] PanelSystem: {e}")
+
+# TEST 8d: HelmetRenderer
+try:
+    from helmet_renderer import HelmetRenderer
+    hr = HelmetRenderer()
+    dummy_lm2 = np.zeros((33, 4), dtype=np.float32)
+    dummy_lm2[:, 3] = 0.9
+    dummy_lm2[0] = [320, 100, 0, 0.9]   # nose
+    dummy_lm2[2] = [300, 90, 0, 0.9]    # left eye
+    dummy_lm2[5] = [340, 90, 0, 0.9]    # right eye
+    dummy_lm2[7] = [270, 95, 0, 0.9]    # left ear
+    dummy_lm2[8] = [370, 95, 0, 0.9]    # right ear
+    dummy_lm2[9] = [305, 115, 0, 0.9]   # mouth left
+    dummy_lm2[10] = [335, 115, 0, 0.9]  # mouth right
+    dummy_lm2[11] = [250, 180, 0, 0.9]  # left shoulder
+    dummy_lm2[12] = [390, 180, 0, 0.9]  # right shoulder
+    layer2 = np.zeros((480, 640, 3), dtype=np.uint8)
+    hr.render(layer2, dummy_lm2, 480, 640, 0.95)
+    print("[OK] HelmetRenderer: kask efektleri OK")
+except Exception as e:
+    print(f"[FAIL] HelmetRenderer: {e}")
+
+# TEST 8e: NecklaceRenderer
+try:
+    from necklace_renderer import NecklaceRenderer
+    nr = NecklaceRenderer()
+    # Reuse dummy_lm2
+    layer3 = np.zeros((480, 640, 3), dtype=np.uint8)
+    nr.render(layer3, dummy_lm2, 480, 640)
+    print("[OK] NecklaceRenderer: kolye OK")
+except Exception as e:
+    print(f"[FAIL] NecklaceRenderer: {e}")
+
 # TEST 9: Renderer compositing
 try:
     from renderer import Renderer

@@ -1,11 +1,14 @@
 """
-Vibranium Nano-Protocol — Zırh Render Motoru
-T'Challa Black Panther nano-zırhının görsel oluşumu.
-- Karartılmış metalik vücut
-- Vibranium moru enerji hatları (landmark'lar arası)
-- Gözlerde beyaz parıltı
-- Kademeli kaplama animasyonu (yukarıdan aşağıya)
-- Derinlik tabanlı parlaklık
+Vibranium Nano-Protocol — MCU Black Panther Zırh Orkestratör
+═══════════════════════════════════════════════════════════════
+Tüm zırh alt-renderer'larını koordine eder:
+  1. SuitMaterial   — luminance-remapped metalik taban + specular + karbon doku
+  2. PanelSystem    — kas anatomisi Bézier panel çizgileri
+  3. NecklaceRenderer — 7-fang krom kolye (gradient shading)
+  4. HelmetRenderer — küçük kulaklar, dar göz yarıkları, burun/alın/çene
+
+Render sırası kesindir — her katman öncekinin üzerine çizer.
+Coverage: göğüs merkezinden radyal yayılım (MCU nano-dağılım).
 """
 
 import math
@@ -13,40 +16,33 @@ import cv2
 import numpy as np
 import config as cfg
 
+from suit_material import SuitMaterial
+from panel_system import PanelSystem
+from helmet_renderer import HelmetRenderer
+from necklace_renderer import NecklaceRenderer
+
 
 class ArmorRenderer:
-    """
-    Black Panther nano-zırh görsel efekt motoru.
-    Vücut maskesi üzerine T'Challa'nın zırh estetiğini uygular.
-    """
+    """MCU Black Panther nano-zırh orkestrasyon motoru."""
 
     def __init__(self):
-        # Kaplama animasyonu ilerlemesi: 0.0 → 1.0
         self.coverage = 0.0
         self._target_coverage = 0.0
-
-        # Enerji hattı pulse zamanı
         self._pulse_time = 0.0
+        self._chest_center = None  # radyal yayılım merkezi
 
-        # Nano desen — pre-computed pattern cache
-        self._pattern_cache = None
-        self._pattern_size = (0, 0)
-        self._glow_overlay = None  # energy lines için tekrar kullanılabilir overlay
+        self.material = SuitMaterial()
+        self.panels = PanelSystem()
+        self.helmet = HelmetRenderer()
+        self.necklace = NecklaceRenderer()
 
     def update(self, dt: float, armor_active: bool, settled_ratio: float = 0.0):
-        """
-        Her frame çağrılır.
-        settled_ratio: yerleşmiş parçacık oranı (0-1).
-        Zırh kaplama hızı parçacık yerleşimine bağlıdır — parçacıklar
-        yerleştikçe zırh görünür hale gelir (kum tanesi etkisi).
-        """
+        """Her frame çağrılır."""
         if armor_active:
-            # Kaplama oranı yerleşmiş parçacıklara doğrudan bağlı
             self._target_coverage = min(1.0, settled_ratio * 1.3)
         else:
             self._target_coverage = 0.0
 
-        # Yumuşak geçiş
         if self.coverage < self._target_coverage:
             self.coverage = min(
                 self.coverage + cfg.ARMOR_SPREAD_SPEED * dt * 2.0,
@@ -64,231 +60,136 @@ class ArmorRenderer:
                landmarks_px: np.ndarray, smooth_mask: np.ndarray) -> np.ndarray:
         """
         Zırhı frame üzerine uygular.
-        frame        : orijinal BGR kamera frame'i
-        body_mask    : uint8 binary mask (255=vücut)
-        landmarks_px : (33, 4) piksel koordinatları [x, y, z, vis]
-        smooth_mask  : float32 [0,1] yumuşak maske
-        Return: zırh uygulanmış frame
+        Radyal coverage: göğüs merkezinden dışa doğru yayılır.
         """
         if self.coverage < 0.01 or smooth_mask is None:
             return frame
 
         h, w = frame.shape[:2]
-        result = frame.copy()
 
-        # ── 1. Kaplama maskesi (yukarıdan aşağıya animasyon) ───
+        # Göğüs merkezi güncelle (radyal yayılım orijini)
+        if landmarks_px is not None:
+            ls = cfg.LM_LEFT_SHOULDER
+            rs = cfg.LM_RIGHT_SHOULDER
+            if landmarks_px[ls, 3] > 0.4 and landmarks_px[rs, 3] > 0.4:
+                cx = (landmarks_px[ls, 0] + landmarks_px[rs, 0]) * 0.5
+                cy = (landmarks_px[ls, 1] + landmarks_px[rs, 1]) * 0.5
+                self._chest_center = (int(cx), int(cy))
+
+        # ── 1. Radyal kaplama maskesi ───────────────────────
         coverage_mask = self._build_coverage_mask(smooth_mask, h, w)
         if coverage_mask is None:
             return frame
 
-        # ── 2. Nano-zırh texture oluştur ───────────────────────
-        armor_layer = self._create_armor_texture(frame, h, w)
+        # ── 2. Malzeme tabanı (luminance remap) ────────────
+        armor_layer = self.material.create_texture(frame, body_mask)
 
-        # ── 3. Enerji hatlarını çiz ────────────────────────────
-        if landmarks_px is not None and self.coverage > 0.3:
-            self._draw_energy_lines(armor_layer, landmarks_px, h, w)
+        # ── 3. Panel çizgileri ──────────────────────────────
+        if landmarks_px is not None and self.coverage > 0.15:
+            self.panels.update(landmarks_px, h, w)
+            if self.coverage > cfg.KINETIC_COVERAGE_THRESHOLD:
+                pulse = 0.5 + 0.5 * abs(math.sin(
+                    self._pulse_time * cfg.KINETIC_PULSE_SPEED))
+                self.panels.render_active(armor_layer, pulse)
+            else:
+                self.panels.render_passive(armor_layer)
 
-        # ── 4. Göz parıltısı ──────────────────────────────────
-        if landmarks_px is not None and self.coverage > 0.6:
-            self._draw_eye_glow(armor_layer, landmarks_px, h, w)
+        # ── 4. Kolye ────────────────────────────────────────
+        if landmarks_px is not None and self.coverage > 0.40:
+            self.necklace.render(armor_layer, landmarks_px, h, w)
 
-        # ── 5. Maskeyle birleştir ──────────────────────────────
-        mask3 = np.stack([coverage_mask] * 3, axis=-1)
-        result = (armor_layer.astype(np.float32) * mask3 +
-                  result.astype(np.float32) * (1.0 - mask3))
-        result = np.clip(result, 0, 255).astype(np.uint8)
+        # ── 5. Kask ─────────────────────────────────────────
+        if landmarks_px is not None and self.coverage > 0.50:
+            self.helmet.render(armor_layer, landmarks_px, h, w,
+                               self.coverage)
 
-        # ── 6. Kenar glow ─────────────────────────────────────
-        if self.coverage > 0.2:
+        # ── 6. Mask blend (uint8 pipeline) ──────────────────
+        mask_u8 = np.clip(coverage_mask * 255, 0, 255).astype(np.uint8)
+        mask3 = cv2.merge([mask_u8, mask_u8, mask_u8])
+        inv_mask3 = cv2.subtract(np.full_like(mask3, 255), mask3)
+        part_armor = cv2.multiply(armor_layer, mask3, scale=1.0 / 255)
+        part_frame = cv2.multiply(frame, inv_mask3, scale=1.0 / 255)
+        result = cv2.add(part_armor, part_frame)
+
+        # ── 7. Kenar glow ──────────────────────────────────
+        if self.coverage > 0.15:
             result = self._add_edge_glow(result, coverage_mask, body_mask)
 
         return result
 
-    # ─────────────────────────────────────────────────────────────
-    # İç Metodlar
-    # ─────────────────────────────────────────────────────────────
-
-    def _build_coverage_mask(self, smooth_mask: np.ndarray,
-                             h: int, w: int) -> np.ndarray | None:
-        """Yukarıdan aşağıya kademeli kaplama maskesi."""
+    # ─────────────────────────────────────────────────────────
+    def _build_coverage_mask(self, smooth_mask, h, w):
+        """
+        Göğüs merkezinden radyal nano-kaplama.
+        Mesafe haritası → coverage radius → yumuşak kenar.
+        """
         if smooth_mask is None:
             return None
 
-        # Coverage'a göre Y-cutoff hesapla
-        # coverage=0 → hiçbir yer, coverage=1 → tüm vücut
-        # Ters mantık: üstten başlayıp aşağıya doğru aç
-        cutoff_y = int(h * (1.0 - self.coverage))
+        # Göğüs merkezi bilinmiyorsa fallback: frame ortası
+        if self._chest_center is not None:
+            cx, cy = self._chest_center
+        else:
+            cx, cy = w // 2, h // 3
 
-        coverage_mask = smooth_mask.copy()
-        if cutoff_y > 0:
-            # Cutoff üstünü gradient ile azalt (sert kesim yerine)
-            fade_band = min(60, cutoff_y)
-            coverage_mask[:max(0, cutoff_y - fade_band), :] = 0
-            if fade_band > 0 and cutoff_y > fade_band:
-                for row in range(cutoff_y - fade_band, cutoff_y):
-                    ratio = (row - (cutoff_y - fade_band)) / fade_band
-                    coverage_mask[row, :] *= ratio
+        # Mesafe haritası
+        Y, X = np.ogrid[:h, :w]
+        dist = np.sqrt((X - cx).astype(np.float32) ** 2 +
+                        (Y - cy).astype(np.float32) ** 2)
+
+        # Maksimum yarıçap: çerçevenin köşegeni
+        max_radius = np.sqrt(float(h ** 2 + w ** 2))
+
+        # Coverage yarıçapı
+        radius = self.coverage * max_radius
+
+        # Yumuşak kenar falloff (40px geçiş bandı)
+        fade_band = 40.0
+        alpha = np.clip((radius - dist) / fade_band, 0.0, 1.0)
+
+        # Vücut maskesiyle çarp — sadece vücut alanında zırh
+        coverage_mask = smooth_mask * alpha
 
         return coverage_mask
 
-    def _create_armor_texture(self, frame: np.ndarray,
-                              h: int, w: int) -> np.ndarray:
-        """
-        T'Challa Black Panther zırh texture'ı.
-        Çok karartılmış orijinal frame + hafif metalik yansıma.
-        """
-        # Karartma
-        dark = (frame.astype(np.float32) * cfg.ARMOR_DARKEN_FACTOR)
-
-        # Hafif mavi-mor metalik ton ekle
-        tint = np.zeros_like(frame, dtype=np.float32)
-        tint[:, :] = np.array(cfg.COLOR_DARK_PURPLE, dtype=np.float32) * 0.3
-        dark = dark + tint
-
-        # Kenar vurgulama — Laplacian ile kenarları bul, mor renkte ekle
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        edges = cv2.Laplacian(gray, cv2.CV_32F)
-        edges = np.abs(edges)
-        edges = cv2.GaussianBlur(edges, (5, 5), 0)
-        edges = edges / (edges.max() + 1e-6) * 0.4  # normalize
-
-        # Mor kenar hatları
-        edge_color = np.array(cfg.COLOR_VIBRANIUM_PURPLE, dtype=np.float32)
-        for c in range(3):
-            dark[:, :, c] += edges * edge_color[c] * 0.5
-
-        # Nano-hexagonal pattern overlay
-        self._apply_nano_pattern(dark, h, w)
-
-        return np.clip(dark, 0, 255).astype(np.uint8)
-
-    def _get_nano_pattern(self, h: int, w: int) -> np.ndarray:
-        """
-        Nano-hexagonal desen maskesini oluştur veya cache'den döndür.
-        Pattern bir kez hesaplanır, sonra tekrar kullanılır.
-        """
-        if self._pattern_cache is not None and self._pattern_size == (h, w):
-            return self._pattern_cache
-
-        pattern = np.zeros((h, w), dtype=np.float32)
-        spacing = 12
-
-        # Yatay çizgiler (vektörize)
-        y_lines = np.arange(0, h, spacing)
-        pattern[y_lines, :] = 0.3
-
-        # Diamond pattern noktaları (vektörize)
-        for yi, y_val in enumerate(y_lines):
-            offset = (yi % 2) * (spacing // 2)
-            x_dots = np.arange(offset, w, spacing)
-            r = 2
-            for cx in x_dots:
-                y1, y2 = max(0, y_val - r), min(h, y_val + r)
-                x1, x2 = max(0, cx - r), min(w, cx + r)
-                pattern[y1:y2, x1:x2] = np.maximum(pattern[y1:y2, x1:x2], 0.15)
-
-        self._pattern_cache = pattern
-        self._pattern_size = (h, w)
-        return pattern
-
-    def _apply_nano_pattern(self, layer: np.ndarray, h: int, w: int):
-        """
-        Zırh yüzeyinde ince nano-hexagonal desen.
-        Pre-computed pattern cache kullanarak performans dostu.
-        """
-        pattern = self._get_nano_pattern(h, w)
-        intensity = 8.0 + 4.0 * math.sin(self._pulse_time * 0.5)
-        layer += (pattern[:, :, np.newaxis] * intensity)
-
-    def _draw_energy_lines(self, layer: np.ndarray,
-                           landmarks: np.ndarray, h: int, w: int):
-        """
-        Landmark bağlantıları boyunca mor enerji hatları.
-        Tek overlay kopyası ile optimize edilmiş — pulse animasyonlu.
-        """
-        pulse = 0.4 + 0.6 * abs(math.sin(self._pulse_time * cfg.ENERGY_PULSE_SPEED))
-        color_base = np.array(cfg.COLOR_VIBRANIUM_PURPLE, dtype=np.float64)
-        color = tuple(int(min(255, c * pulse)) for c in color_base)
-        glow_color = tuple(int(min(255, c * pulse * 1.5)) for c in cfg.COLOR_ENERGY_GLOW)
-
-        # Tek overlay kopyası — tüm glow çizgileri buraya çizilir
-        glow_layer = np.zeros_like(layer, dtype=np.uint8)
-        drawn_joints = set()
-
-        for (a, b) in cfg.BODY_CONNECTIONS:
-            if landmarks[a, 3] > 0.5 and landmarks[b, 3] > 0.5:
-                p1 = (int(landmarks[a, 0]), int(landmarks[a, 1]))
-                p2 = (int(landmarks[b, 0]), int(landmarks[b, 1]))
-
-                # Glow çizgisi (glow_layer'a)
-                cv2.line(glow_layer, p1, p2, glow_color,
-                         cfg.ENERGY_LINE_THICKNESS + 4, cv2.LINE_AA)
-
-                # Ana hat (doğrudan layer'a)
-                cv2.line(layer, p1, p2, color,
-                         cfg.ENERGY_LINE_THICKNESS, cv2.LINE_AA)
-
-                # Eklem noktalarında parlak nokta (tekrar çizmemek için set)
-                for p_idx, p in [(a, p1), (b, p2)]:
-                    if p_idx not in drawn_joints:
-                        cv2.circle(layer, p, 4, glow_color, -1, cv2.LINE_AA)
-                        drawn_joints.add(p_idx)
-
-        # Glow'u tek seferde blend et
-        if len(drawn_joints) > 0:
-            cv2.addWeighted(glow_layer, 0.25, layer, 1.0, 0, layer)
-
-    def _draw_eye_glow(self, layer: np.ndarray,
-                       landmarks: np.ndarray, h: int, w: int):
-        """Gözlerde beyaz parıltı — Black Panther'ın ikonik göz efekti."""
-        pulse = 0.7 + 0.3 * abs(math.sin(self._pulse_time * 2.0))
-
-        for eye_idx in [cfg.LM_LEFT_EYE, cfg.LM_RIGHT_EYE]:
-            if landmarks[eye_idx, 3] > 0.5:
-                ex = int(landmarks[eye_idx, 0])
-                ey = int(landmarks[eye_idx, 1])
-
-                # Dış glow
-                overlay = layer.copy()
-                cv2.ellipse(overlay, (ex, ey), (12, 6), 0, 0, 360,
-                            cfg.COLOR_VIBRANIUM_PURPLE, -1, cv2.LINE_AA)
-                cv2.addWeighted(overlay, 0.3 * pulse, layer, 0.7, 0, layer)
-
-                # İç beyaz
-                cv2.ellipse(layer, (ex, ey), (7, 3), 0, 0, 360,
-                            cfg.COLOR_EYE_WHITE, -1, cv2.LINE_AA)
-
-                # Parlak merkez
-                cv2.circle(layer, (ex, ey), 2,
-                           (255, 255, 255), -1, cv2.LINE_AA)
-
-    def _add_edge_glow(self, frame: np.ndarray,
-                       coverage_mask: np.ndarray,
-                       body_mask: np.ndarray) -> np.ndarray:
-        """Zırh kenarlarında mor glow efekti."""
+    def _add_edge_glow(self, frame, coverage_mask, body_mask):
+        """Zırh sınırında geniş yumuşak vibranium glow."""
         if body_mask is None:
             return frame
 
-        # Maske kenarlarını bul
-        mask_u8 = (coverage_mask * 255).astype(np.uint8) if coverage_mask.dtype != np.uint8 else coverage_mask
+        mask_u8 = np.clip(coverage_mask * 255, 0, 255).astype(np.uint8) \
+            if coverage_mask.dtype != np.uint8 else coverage_mask
         edges = cv2.Canny(mask_u8, 50, 150)
-        edges = cv2.dilate(edges, None, iterations=2)
-        edges_blur = cv2.GaussianBlur(edges, (9, 9), 0)
 
-        # Kenar glow overlay
-        glow_layer = np.zeros_like(frame, dtype=np.uint8)
-        pulse = 0.5 + 0.5 * abs(math.sin(self._pulse_time * 1.5))
-        glow_color = np.array(cfg.COLOR_ENERGY_GLOW, dtype=np.float32) * pulse
+        # Daha geniş kenar — pürüzsüz
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+        edges = cv2.dilate(edges, kernel, iterations=cfg.EDGE_GLOW_DILATE)
 
-        edges_norm = edges_blur.astype(np.float32) / 255.0
-        for c in range(3):
-            raw = edges_norm * glow_color[c]
-            glow_layer[:, :, c] = np.clip(raw, 0, 255).astype(np.uint8)
+        # Geniş yumuşak blur
+        ksize = cfg.EDGE_GLOW_BLUR
+        edges_blur = cv2.GaussianBlur(edges, (ksize, ksize), 0)
+
+        # Sakin nefes efekti
+        pulse = cfg.EDGE_GLOW_PULSE_MIN + \
+            (1.0 - cfg.EDGE_GLOW_PULSE_MIN) * abs(
+                math.sin(self._pulse_time * cfg.EDGE_GLOW_PULSE_SPEED))
+        intensity = cfg.EDGE_GLOW_INTENSITY * pulse
+
+        gc = [min(255, c * pulse) / 255.0 for c in cfg.COLOR_ENERGY_GLOW]
+        glow_b = cv2.convertScaleAbs(edges_blur, alpha=gc[0] * intensity)
+        glow_g = cv2.convertScaleAbs(edges_blur, alpha=gc[1] * intensity)
+        glow_r = cv2.convertScaleAbs(edges_blur, alpha=gc[2] * intensity)
+        glow_layer = cv2.merge([glow_b, glow_g, glow_r])
 
         return cv2.add(frame, glow_layer)
 
     def reset(self):
-        """Durumu sıfırla."""
+        """Tüm durumu sıfırla."""
         self.coverage = 0.0
         self._target_coverage = 0.0
         self._pulse_time = 0.0
+        self._chest_center = None
+        self.material.reset()
+        self.panels.reset()
+        self.necklace.reset()
+        self.helmet.reset()

@@ -54,7 +54,7 @@ class NanoReservoir:
         self.fill_level = np.clip(self.fill_level, 0.0, 1.0)
 
         # Glow fazı
-        self._glow_phase += cfg.ENERGY_PULSE_SPEED * dt
+        self._glow_phase += cfg.KINETIC_PULSE_SPEED * dt
 
         # Pulse halkaları güncelle
         new_rings = []
@@ -81,19 +81,32 @@ class NanoReservoir:
         """Reservoir'u canvas üzerine çizer."""
         cx, cy = int(self.center[0]), int(self.center[1])
 
-        # ── Arka plan glow ──────────────────────────────────
+        # ── Arka plan glow (ROI-bazlı, tam kopya yok) ─────
         glow_intensity = 0.3 + 0.15 * math.sin(self._glow_phase)
         glow_radius = int(self.radius + 25)
-        overlay = canvas.copy()
-        cv2.circle(overlay, (cx, cy), glow_radius, cfg.COLOR_DARK_PURPLE, -1, cv2.LINE_AA)
-        cv2.addWeighted(overlay, glow_intensity * 0.3, canvas, 1.0, 0, canvas)
+        # ROI sınırları
+        ch, cw = canvas.shape[:2]
+        gy1 = max(0, cy - glow_radius)
+        gy2 = min(ch, cy + glow_radius)
+        gx1 = max(0, cx - glow_radius)
+        gx2 = min(cw, cx + glow_radius)
+        if gy2 > gy1 and gx2 > gx1:
+            roi = canvas[gy1:gy2, gx1:gx2].copy()
+            cv2.circle(roi, (cx - gx1, cy - gy1), glow_radius,
+                       cfg.COLOR_DARK_PURPLE, -1, cv2.LINE_AA)
+            cv2.addWeighted(roi, glow_intensity * 0.3, canvas[gy1:gy2, gx1:gx2],
+                            1.0, 0, canvas[gy1:gy2, gx1:gx2])
 
-        # ── Pulse halkaları ─────────────────────────────────
-        for ring_r, ring_a, _ in self._pulse_rings:
-            ring_overlay = canvas.copy()
-            cv2.circle(ring_overlay, (cx, cy), int(ring_r),
-                       cfg.COLOR_ENERGY_GLOW, 1, cv2.LINE_AA)
-            cv2.addWeighted(ring_overlay, ring_a * 0.5, canvas, 1.0, 0, canvas)
+        # ── Pulse halkaları (tek overlay, tüm halkalar) ────
+        if self._pulse_rings:
+            pulse_overlay = np.zeros_like(canvas, dtype=np.uint8)
+            max_a = 0.0
+            for ring_r, ring_a, _ in self._pulse_rings:
+                cv2.circle(pulse_overlay, (cx, cy), int(ring_r),
+                           cfg.COLOR_ENERGY_GLOW, 1, cv2.LINE_AA)
+                max_a = max(max_a, ring_a)
+            if max_a > 0:
+                cv2.addWeighted(pulse_overlay, max_a * 0.5, canvas, 1.0, 0, canvas)
 
         # ── Segmentler ──────────────────────────────────────
         start_angle = -90.0  # üstten başla

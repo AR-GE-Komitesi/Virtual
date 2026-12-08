@@ -63,7 +63,8 @@ def main():
     last_activity_time = time.time()
     armor_active = False
     gesture_detected = False
-
+    frame_count = -1           # seg frame-skip sayacı (-1: ilk frame'de çalıştır)
+    seg_skip = 2              # segmentasyonu kaç frame'de bir çalıştır
     # ── Pencere ─────────────────────────────────────────────
     cv2.namedWindow(cfg.WINDOW_NAME, cv2.WINDOW_NORMAL)
     cv2.resizeWindow(cfg.WINDOW_NAME, actual_w + cfg.PANEL_WIDTH, actual_h)
@@ -88,6 +89,7 @@ def main():
         # Ayna efekti (kamera ters)
         frame = cv2.flip(frame, 1)
         h, w = frame.shape[:2]
+        frame_count += 1
 
         # ── Pose algılama ───────────────────────────────────
         pose_visible = pose.process(frame)
@@ -97,8 +99,11 @@ def main():
             last_activity_time = now
             landmarks_px = pose.get_all_landmarks_px(w, h)
 
-        # ── Segmentasyon ────────────────────────────────────
-        smooth_mask = seg.process(frame)
+        # ── Segmentasyon (frame-skip: her 2 frame'de bir) ────
+        if frame_count % seg_skip == 0:
+            smooth_mask = seg.process(frame)
+        else:
+            smooth_mask = seg.smooth_mask  # önceki frame'in maskesini kullan
 
         # ── Hareket algılama ────────────────────────────────
         gesture_detected = wakanda.detect(pose.landmarks)
@@ -112,14 +117,8 @@ def main():
                 print("[VNP] >>> PROTOCOL DISENGAGED — Zırh geri çekiliyor.")
                 particles.start_retreat(reservoir.get_spawn_position())
 
-        # ── Stand modu: hareketsizlik reseti ────────────────
-        if (now - last_activity_time > cfg.IDLE_TIMEOUT and
-                (armor_active or particles.active_count > 0)):
-            print("[VNP] Hareketsizlik algılandı — otomatik reset.")
-            toggle.reset()
-            armor_active = False
-            particles.kill_all()
-            armor.reset()
+        # ── Stand modu devre dışı — uygulama sadece Wakanda
+        # hareketi tekrarı veya Q/ESC ile kapanır ────────────
 
         # ── Parçacık spawn ──────────────────────────────────
         if armor_active and armor.coverage < 0.95:

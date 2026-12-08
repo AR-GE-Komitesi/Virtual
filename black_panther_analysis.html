@@ -1,0 +1,1586 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Black Panther — Sayısal Görsel Analiz</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0612;
+            color: #c8c0d8;
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            display: flex;
+            flex-direction: column;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+        header {
+            text-align: center;
+            padding: 18px 20px 10px;
+            background: linear-gradient(180deg, #140e22 0%, #0a0612 100%);
+            border-bottom: 1px solid #2a1f3d;
+        }
+        header h1 {
+            font-size: 1.6rem;
+            font-weight: 300;
+            letter-spacing: 6px;
+            text-transform: uppercase;
+            color: #e0d8f0;
+            text-shadow: 0 0 20px rgba(140,40,180,0.4);
+        }
+        header p {
+            font-size: 0.75rem;
+            color: #8070a0;
+            margin-top: 4px;
+            letter-spacing: 2px;
+        }
+        #app {
+            display: flex;
+            flex: 1;
+            gap: 0;
+        }
+        #render-section {
+            flex: 0 0 660px;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            padding: 20px;
+            background: radial-gradient(ellipse at 50% 30%, #18102a 0%, #0a0612 70%);
+        }
+        canvas {
+            border: 1px solid #1a1230;
+            border-radius: 4px;
+            box-shadow: 0 0 60px rgba(100,30,150,0.12);
+        }
+        #params-section {
+            flex: 1;
+            overflow-y: auto;
+            padding: 16px 20px;
+            background: #0d0919;
+            border-left: 1px solid #1a1230;
+            max-height: 100vh;
+            position: sticky;
+            top: 0;
+        }
+        .param-category {
+            margin-bottom: 16px;
+        }
+        .param-category h3 {
+            font-size: 0.7rem;
+            font-weight: 600;
+            letter-spacing: 3px;
+            text-transform: uppercase;
+            color: #a060d0;
+            padding: 6px 0;
+            border-bottom: 1px solid #1a1230;
+            margin-bottom: 6px;
+        }
+        .param-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 2px 4px;
+            font-size: 0.72rem;
+            border-radius: 2px;
+            transition: background 0.15s;
+        }
+        .param-row:hover {
+            background: rgba(140,40,180,0.08);
+        }
+        .param-name {
+            color: #9088a8;
+            font-family: 'Consolas', 'Courier New', monospace;
+        }
+        .param-value {
+            color: #d0c8e8;
+            font-family: 'Consolas', 'Courier New', monospace;
+            font-weight: 600;
+        }
+        .param-value.color-swatch {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .swatch {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 2px;
+            border: 1px solid #2a2040;
+            vertical-align: middle;
+        }
+        .param-unit {
+            color: #605880;
+            font-size: 0.65rem;
+            margin-left: 2px;
+        }
+        #info-bar {
+            text-align: center;
+            padding: 8px;
+            font-size: 0.65rem;
+            color: #605080;
+            background: #080510;
+            border-top: 1px solid #1a1230;
+            letter-spacing: 1px;
+        }
+        @media (max-width: 1100px) {
+            #app { flex-direction: column; }
+            #render-section { flex: none; }
+            #params-section { max-height: none; position: static; }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Black Panther</h1>
+        <p>Vibranium Nano-Suit — Sayısal Görsel Analiz &amp; Canvas Render</p>
+    </header>
+    <div id="app">
+        <div id="render-section">
+            <canvas id="canvas" width="620" height="880"></canvas>
+        </div>
+        <div id="params-section" id="params"></div>
+    </div>
+    <div id="info-bar">
+        3 Referans Görselinden Çıkarılan Sayısal Değerler — Gerçek Zamanlı Canvas 2D Render
+    </div>
+
+    <script>
+/* ═══════════════════════════════════════════════════════════════
+   BLACK PANTHER — COMPLETE NUMERICAL PARAMETER SET
+   Extracted from 3 MCU reference images (bust costume photo,
+   Iron Studios Infinity Saga statue, full-body concept art)
+   ═══════════════════════════════════════════════════════════════ */
+
+const BP = {
+
+    // ─── CANVAS DIMENSIONS ───
+    canvas: { width: 620, height: 880 },
+
+    // ─── COLOR PALETTE (RGB) ───
+    colors: {
+        // Base suit surface
+        suitPrimary:     [25, 22, 32],      // Darkest base — near-black with purple cast
+        suitSecondary:   [35, 30, 45],      // Mid-tone panel regions
+        suitTertiary:    [48, 42, 60],      // Raised surface catch-light
+        suitHighlight:   [68, 60, 85],      // Specular edge highlight
+
+        // Panel grooves
+        panelRecessed:   [15, 12, 22],      // Deep groove shadow
+        panelLine:       [42, 37, 55],      // Standard panel outline
+        panelEdge:       [58, 50, 72],      // Lit panel edge
+        panelActive:     [140, 40, 180],    // Vibranium-active purple
+
+        // Metallic chrome (necklace, accents)
+        chromeBright:    [205, 198, 220],   // Peak chrome reflection
+        chromeMid:       [145, 138, 162],   // Mid chrome
+        chromeDark:      [75, 68, 92],      // Chrome shadow
+        chromeDeep:      [40, 35, 52],      // Deep chrome crevice
+
+        // Eye slits
+        eyeCore:         [220, 215, 240],   // Bright slit center
+        eyeGlow:         [180, 170, 215],   // Surrounding glow
+        eyeSocket:       [10, 8, 16],       // Dark eye recess
+
+        // Vibranium energy (purple)
+        energyPrimary:   [140, 40, 180],    // Main purple
+        energyBright:    [175, 85, 215],    // Bright edge purple
+        energyDim:       [90, 25, 130],     // Subdued purple
+        energyAmbient:   [55, 18, 85],      // Faint ambient
+
+        // Background
+        bgCenter:        [18, 10, 30],
+        bgOuter:         [6, 3, 10],
+        bgGlow:          [50, 15, 80],
+    },
+
+    // ─── BODY PROPORTIONS (ratios of canvas dimensions) ───
+    body: {
+        headCenterX:      0.500,   // Head/body center — symmetry axis
+        crownY:           0.065,   // Crown top
+        chinY:            0.310,   // Chin bottom
+        headWidthRatio:   0.310,   // Head width / canvas width at temples
+        jawWidthRatio:    0.250,   // Jaw width / canvas width
+        templeY:          0.155,   // Y at widest head point (ratio of h)
+        cheekY:           0.220,   // Cheekbone Y
+        jawAngleY:        0.275,   // Jaw angle Y
+
+        neckWidthTop:     0.160,   // Neck width at jaw level / canvas width
+        neckWidthBot:     0.200,   // Neck width at base / canvas width
+        neckBaseY:        0.370,   // Neck-shoulder junction Y
+
+        shoulderY:        0.400,   // Shoulder line center Y
+        shoulderSpan:     0.870,   // Total shoulder width / canvas width
+        shoulderCurveH:   0.035,   // Trapezius slope height
+        deltoidDropY:     0.435,   // Deltoid lower bulge Y
+
+        upperArmWidth:    0.095,   // Upper arm width / canvas width
+        torsoTopWidth:    0.560,   // Chest width / canvas width (at pec line)
+        torsoMidWidth:    0.480,   // Mid-torso / canvas width
+        torsoBotWidth:    0.440,   // Lower visible torso width / canvas width
+        torsoBottomY:     0.980,   // Bottom of visible frame
+    },
+
+    // ─── HELMET GEOMETRY ───
+    helmet: {
+        // Cat ears
+        earCount:             2,
+        earHeightRatio:       0.072,   // Ear H / head H
+        earBaseWidthRatio:    0.085,   // Ear base W / head W
+        earTipWidthRatio:     0.015,   // Tip W / head W — nearly pointed
+        earAngleDeg:          14,      // Outward tilt from vertical (°)
+        earXOffsetRatio:      0.30,    // Center of ear base from head center / head half-W
+        earYAboveCrown:       0.060,   // How far tip extends above crown / head H
+        earInnerCurve:        0.25,    // Inner edge concavity (0=straight, 1=deep)
+        earOuterCurve:        0.10,    // Outer edge convexity
+
+        // Eye slits
+        eyeSlitWidthRatio:    0.195,   // Slit W / face W
+        eyeSlitHeightRatio:   0.018,   // Slit H / face H — very narrow
+        eyeSlitYRatio:        0.470,   // Slit center Y from crown / head H
+        eyeSlitTiltDeg:       13,      // Upward outer tilt (°)
+        eyeSlitSpacingRatio:  0.160,   // Half-gap between slits / face W
+        eyeSocketDepthRatio:  1.90,    // Socket oval scale multiplier
+        eyeGlowBlurPx:       10,      // Glow blur radius (px)
+        eyeGlowOpacity:      0.55,    // Glow alpha
+
+        // Nose ridge
+        noseRidgeWidthPx:     2.5,    // Ridge line width (px)
+        noseRidgeLenRatio:    0.130,  // Ridge length / face H
+        noseRidgeYStartRatio: 0.520,  // Start Y / head H from crown
+        noseRidgeColor:       [45, 40, 58],
+
+        // Forehead detail lines
+        foreheadVAngleDeg:    28,     // Central V-line angle from vertical (°)
+        foreheadVStartY:      0.175,  // V-start Y / head H from crown
+        foreheadVLength:      0.160,  // V-line length / head H
+        foreheadSideCount:    2,      // Number of curved sidelines per side
+        foreheadLineWidth:    1.5,    // px
+
+        // Cheek / jaw lines
+        cheekLineCount:       2,      // Curved cheek panel lines per side
+        jawLineWidth:         1.5,
+        chinCurveRadius:      0.08,   // Chin piece curve / head W
+
+        // Brow ridge
+        browRidgeYRatio:      0.390,  // Brow Y / head H from crown
+        browRidgeWidthRatio:  0.55,   // Brow W / face W
+        browRidgeThickness:   3.0,    // px
+    },
+
+    // ─── NECKLACE ───
+    necklace: {
+        toothCount:            7,       // Main visible fangs
+        centerToothHeightPx:  26,       // Largest (center) fang height
+        toothWidthHeightRatio: 0.36,    // Each fang W/H
+        vAngleDeg:            128,      // V-formation opening angle
+        bandWidthPx:           3.5,     // Connecting band thickness
+        bandCurveRatio:        0.06,    // Band arc depth / span
+        totalSpanRatio:        0.52,    // Necklace span / shoulder W
+        yPositionRatio:        0.378,   // Y position / canvas H (at clavicle)
+        spacingPower:          1.8,     // Power curve for fang spacing (>1 = more at edges)
+        heightFalloffPower:    0.55,    // Outer fang H = center * (1 - dist^power)
+        toothTipRadius:        1.0,     // Fang tip rounding (px)
+        toothBaseAngle:        8,       // Base splay angle (°)
+        gradientStops:         4,       // Shading quality per fang
+        innerHighlightRatio:   0.35,    // Highlight band position on fang
+        edgeDarkenRatio:       0.70,    // Edge darkening factor
+    },
+
+    // ─── PANEL LINES (Suit Geometry) ───
+    panels: {
+        lineWidthPx:           1.6,     // Base panel line width
+        lineColor:             [42, 37, 55],
+        lineActiveColor:       [140, 40, 180],
+        glowWidthPx:           3.5,     // Glow halo width
+        glowBlurPx:            8,       // Glow blur radius
+        glowOpacity:           0.15,    // Glow alpha
+
+        // Chest panels
+        chestVAngleDeg:        30,      // Central V angle from vertical
+        chestVOriginYRatio:    0.46,    // V origin Y / canvas H (sternum)
+        chestPanelPairs:       4,       // Panel line pairs on chest
+        chestPanelSpacing:     0.035,   // Spacing between parallel lines / torso W
+        chestCrossAngleDeg:    55,      // Cross-line angle (°)
+        chestCrossPairs:       3,       // Cross-lines per side
+        chestDiamondSize:      0.06,    // Diamond pattern size / torso W
+
+        // Shoulder / deltoid panels
+        shoulderCurveCount:    3,       // Concentric deltoid curves
+        shoulderCurveSpacing:  0.025,   // Spacing between curves / shoulder W
+        shoulderCurveStartDeg: 30,      // Arc start angle
+        shoulderCurveEndDeg:   150,     // Arc end angle
+
+        // Torso side panels
+        torsoAngleDeg:         32,      // Diagonal panel angle from horizontal
+        torsoPanelPairs:       3,       // Diagonal line pairs per side
+        torsoPanelSpacing:     0.030,   // Spacing / torso W
+
+        // Arm panels  
+        armChevronAngleDeg:    38,      // Upper arm chevron angle
+        armChevronCount:       5,       // Chevrons per arm
+        armChevronSpacing:     0.045,   // Spacing / arm length
+        forearmLineCount:      2,       // Longitudinal lines per forearm
+
+        // Micro hex pattern
+        hexSizePx:             11,      // Hex cell size
+        hexLineWidthPx:        0.4,     // Hex outline width
+        hexOpacity:            0.055,   // Very subtle (0-1)
+    },
+
+    // ─── ENERGY / GLOW EFFECTS ───
+    energy: {
+        edgeGlowWidthPx:      12,      // Edge glow diffusion width
+        edgeGlowIntensity:    0.28,    // Edge glow brightness
+        edgeGlowColor:        [130, 40, 170],
+        pulseSpeedHz:         0.45,    // Pulse frequency
+        pulseMinBright:       0.55,    // Min pulse multiplier
+        pulseMaxBright:       1.00,    // Max pulse multiplier
+        ambientHaloRadiusPx:  140,     // Background purple halo radius
+        ambientHaloOpacity:   0.12,    // Background halo alpha
+        kineticLineCount:     0,       // Kinetic lines (0 = idle state)
+    },
+
+    // ─── SURFACE MATERIAL ───
+    surface: {
+        noiseAmplitudeLum:     4,      // Surface noise ± luminance units
+        claheClipLimit:        2.0,    // CLAHE contrast limit
+        claheGridSize:         8,      // CLAHE grid cells
+        luminanceMin:          8,      // Darkest suit luminance (0-255)
+        luminanceMax:          52,     // Brightest suit luminance (0-255)
+        luminanceGamma:        0.62,   // Gamma curve (< 1 = darker midtones)
+        tintB:                 1.05,   // Blue channel multiplier (purple cast)
+        tintG:                 0.93,   // Green channel multiplier
+        tintR:                 1.01,   // Red channel multiplier
+        specularThreshold:     0.72,   // (0-1) where specular begins
+        specularIntensity:     0.22,   // Specular highlight brightness
+        specularSizePx:        35,     // Specular spot radius
+        fresnelPower:          2.8,    // Edge-on brightness exponent
+        fresnelIntensity:      0.12,   // Edge brightness multiplier
+    },
+};
+
+
+/* ═══════════════════════════════════════════════════════════════
+   RENDERING ENGINE
+   ═══════════════════════════════════════════════════════════════ */
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const W = BP.canvas.width;
+const H = BP.canvas.height;
+
+// ─── HELPER: RGB to CSS ───
+function rgb(c, a) {
+    if (a !== undefined) return `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+    return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+
+// ─── HELPER: Lerp color ───
+function lerpColor(c1, c2, t) {
+    return [
+        Math.round(c1[0] + (c2[0] - c1[0]) * t),
+        Math.round(c1[1] + (c2[1] - c1[1]) * t),
+        Math.round(c1[2] + (c2[2] - c1[2]) * t),
+    ];
+}
+
+// ─── ANIMATION STATE ───
+let animTime = 0;
+let lastFrameTime = 0;
+
+/* ═══════════════════════════════════════════════════════════════
+   BODY GEOMETRY — Compute all key body landmark coordinates
+   ═══════════════════════════════════════════════════════════════ */
+
+function computeBodyLandmarks() {
+    const b = BP.body;
+    const cx = b.headCenterX * W;
+    const crownY  = b.crownY * H;
+    const chinY   = b.chinY * H;
+    const headH   = chinY - crownY;
+    const headW   = b.headWidthRatio * W;
+    const jawW    = b.jawWidthRatio * W;
+    const templeY = b.templeY * H;
+    const cheekY  = b.cheekY * H;
+    const jawAngY = b.jawAngleY * H;
+    const neckBotY = b.neckBaseY * H;
+    const shoulderY = b.shoulderY * H;
+    const shoulderSpan = b.shoulderSpan * W;
+    const deltoidY = b.deltoidDropY * H;
+    const torsoTopW = b.torsoTopWidth * W;
+    const torsoMidW = b.torsoMidWidth * W;
+    const torsoBotW = b.torsoBotWidth * W;
+    const botY = b.torsoBottomY * H;
+
+    return {
+        cx, crownY, chinY, headH, headW, jawW,
+        templeY, cheekY, jawAngY,
+        neckBotY, shoulderY, shoulderSpan, deltoidY,
+        torsoTopW, torsoMidW, torsoBotW, botY,
+        // Derived
+        headCx: cx,
+        faceW: headW * 0.85,
+        faceTop: crownY + headH * 0.15,
+        shoulderL: cx - shoulderSpan / 2,
+        shoulderR: cx + shoulderSpan / 2,
+        neckTopW: b.neckWidthTop * W,
+        neckBotW: b.neckWidthBot * W,
+    };
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   LAYER 0: BACKGROUND
+   ═══════════════════════════════════════════════════════════════ */
+
+function drawBackground() {
+    // Radial gradient — dark purple-black center fading to pure black
+    const grad = ctx.createRadialGradient(W/2, H*0.30, 20, W/2, H*0.30, H*0.7);
+    grad.addColorStop(0, rgb(BP.colors.bgCenter));
+    grad.addColorStop(0.5, rgb(BP.colors.bgOuter));
+    grad.addColorStop(1, rgb([3, 2, 5]));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle purple halo behind head/shoulders
+    const pulse = BP.energy.pulseMinBright +
+        (BP.energy.pulseMaxBright - BP.energy.pulseMinBright) *
+        (0.5 + 0.5 * Math.sin(animTime * Math.PI * 2 * BP.energy.pulseSpeedHz));
+    const haloGrad = ctx.createRadialGradient(W/2, H*0.32, 10, W/2, H*0.32, BP.energy.ambientHaloRadiusPx * 2);
+    haloGrad.addColorStop(0, rgb(BP.colors.bgGlow, BP.energy.ambientHaloOpacity * pulse));
+    haloGrad.addColorStop(1, rgb(BP.colors.bgGlow, 0));
+    ctx.fillStyle = haloGrad;
+    ctx.fillRect(0, 0, W, H);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   LAYER 1: BODY SILHOUETTE PATH
+   ═══════════════════════════════════════════════════════════════ */
+
+function createBodyPath(L) {
+    const p = new Path2D();
+    const {cx, crownY, chinY, headW, jawW, templeY, cheekY, jawAngY,
+           neckBotY, shoulderY, shoulderL, shoulderR, deltoidY,
+           torsoTopW, torsoMidW, torsoBotW, botY, neckTopW, neckBotW} = L;
+
+    const headR = headW / 2;
+    const jawR = jawW / 2;
+
+    // Start at crown
+    p.moveTo(cx, crownY);
+
+    // ── Right side of head ──
+    p.bezierCurveTo(
+        cx + headR * 0.65, crownY - 2,
+        cx + headR * 1.02, crownY + (templeY - crownY) * 0.55,
+        cx + headR, templeY
+    );
+    p.bezierCurveTo(
+        cx + headR * 0.98, cheekY,
+        cx + jawR * 1.08, jawAngY - 10,
+        cx + jawR, jawAngY
+    );
+    // Right jaw to chin
+    p.bezierCurveTo(
+        cx + jawR * 0.85, jawAngY + 18,
+        cx + jawR * 0.45, chinY - 2,
+        cx, chinY
+    );
+    // Chin to left jaw
+    p.bezierCurveTo(
+        cx - jawR * 0.45, chinY - 2,
+        cx - jawR * 0.85, jawAngY + 18,
+        cx - jawR, jawAngY
+    );
+    // ── Left side of head ──
+    p.bezierCurveTo(
+        cx - jawR * 1.08, jawAngY - 10,
+        cx - headR * 0.98, cheekY,
+        cx - headR, templeY
+    );
+    p.bezierCurveTo(
+        cx - headR * 1.02, crownY + (templeY - crownY) * 0.55,
+        cx - headR * 0.65, crownY - 2,
+        cx, crownY
+    );
+    p.closePath();
+
+    // ── Neck + Shoulders + Torso (separate sub-path) ──
+    const neckTR = neckTopW / 2;
+    const neckBR = neckBotW / 2;
+
+    p.moveTo(cx + jawR * 0.7, jawAngY + 5);
+    // Right neck
+    p.bezierCurveTo(
+        cx + neckTR * 1.05, jawAngY + 20,
+        cx + neckBR * 0.95, neckBotY - 20,
+        cx + neckBR, neckBotY
+    );
+    // Right trapezius to shoulder
+    p.bezierCurveTo(
+        cx + neckBR * 1.3, neckBotY + 5,
+        shoulderR - 80, shoulderY - 15,
+        shoulderR - 20, shoulderY
+    );
+    // Right shoulder cap
+    p.bezierCurveTo(
+        shoulderR - 5, shoulderY + 3,
+        shoulderR + 5, shoulderY + 8,
+        shoulderR, shoulderY + 15
+    );
+    // Right deltoid
+    p.bezierCurveTo(
+        shoulderR + 8, deltoidY - 5,
+        shoulderR + 10, deltoidY + 15,
+        shoulderR + 8, deltoidY + 40
+    );
+    // Right arm going down
+    p.bezierCurveTo(
+        shoulderR + 6, H * 0.55,
+        shoulderR + 2, H * 0.65,
+        shoulderR - 5, H * 0.78
+    );
+    p.lineTo(shoulderR - 15, botY);
+
+    // Across bottom
+    p.lineTo(shoulderL + 15, botY);
+
+    // Left arm going up
+    p.lineTo(shoulderL + 5, H * 0.78);
+    p.bezierCurveTo(
+        shoulderL - 2, H * 0.65,
+        shoulderL - 6, H * 0.55,
+        shoulderL - 8, deltoidY + 40
+    );
+    // Left deltoid
+    p.bezierCurveTo(
+        shoulderL - 10, deltoidY + 15,
+        shoulderL - 8, deltoidY - 5,
+        shoulderL, shoulderY + 15
+    );
+    // Left shoulder cap
+    p.bezierCurveTo(
+        shoulderL - 5, shoulderY + 8,
+        shoulderL + 5, shoulderY + 3,
+        shoulderL + 20, shoulderY
+    );
+    // Left trapezius
+    p.bezierCurveTo(
+        shoulderL + 80, shoulderY - 15,
+        cx - neckBR * 1.3, neckBotY + 5,
+        cx - neckBR, neckBotY
+    );
+    // Left neck going up
+    p.bezierCurveTo(
+        cx - neckBR * 0.95, neckBotY - 20,
+        cx - neckTR * 1.05, jawAngY + 20,
+        cx - jawR * 0.7, jawAngY + 5
+    );
+    p.closePath();
+
+    return p;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   LAYER 2: SUIT BASE TEXTURE (luminance-remapped surface)
+   ═══════════════════════════════════════════════════════════════ */
+
+function drawSuitTexture(L) {
+    const {cx, crownY, botY, shoulderL, shoulderR} = L;
+    const s = BP.surface;
+    const c = BP.colors;
+
+    // Base gradient — slightly lighter at center/top (3D curvature illusion)
+    const grad = ctx.createRadialGradient(
+        cx, H * 0.40, 20,
+        cx, H * 0.40, H * 0.6
+    );
+    grad.addColorStop(0, rgb(c.suitTertiary));
+    grad.addColorStop(0.35, rgb(c.suitSecondary));
+    grad.addColorStop(0.7, rgb(c.suitPrimary));
+    grad.addColorStop(1, rgb([18, 15, 25]));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Procedural surface noise
+    const imgData = ctx.getImageData(0, 0, W, H);
+    const d = imgData.data;
+    for (let i = 0; i < d.length; i += 4) {
+        const noise = (Math.random() - 0.5) * s.noiseAmplitudeLum * 2;
+        d[i]   = Math.max(0, Math.min(255, d[i]   + noise * s.tintR));
+        d[i+1] = Math.max(0, Math.min(255, d[i+1] + noise * s.tintG));
+        d[i+2] = Math.max(0, Math.min(255, d[i+2] + noise * s.tintB));
+    }
+    ctx.putImageData(imgData, 0, 0);
+
+    // Vertical body curvature — darken sides (fresnel-like)
+    const fresnelGradL = ctx.createLinearGradient(shoulderL - 30, 0, cx, 0);
+    fresnelGradL.addColorStop(0, rgb([0,0,0], s.fresnelIntensity * 2.5));
+    fresnelGradL.addColorStop(0.4, rgb([0,0,0], s.fresnelIntensity));
+    fresnelGradL.addColorStop(1, rgb([0,0,0], 0));
+    ctx.fillStyle = fresnelGradL;
+    ctx.fillRect(0, 0, W, H);
+
+    const fresnelGradR = ctx.createLinearGradient(cx, 0, shoulderR + 30, 0);
+    fresnelGradR.addColorStop(0, rgb([0,0,0], 0));
+    fresnelGradR.addColorStop(0.6, rgb([0,0,0], s.fresnelIntensity));
+    fresnelGradR.addColorStop(1, rgb([0,0,0], s.fresnelIntensity * 2.5));
+    ctx.fillStyle = fresnelGradR;
+    ctx.fillRect(0, 0, W, H);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   LAYER 3: HEXAGONAL MICRO-PATTERN (vibranium weave)
+   ═══════════════════════════════════════════════════════════════ */
+
+function drawHexPattern() {
+    const sz = BP.panels.hexSizePx;
+    const lw = BP.panels.hexLineWidthPx;
+    const op = BP.panels.hexOpacity;
+
+    ctx.save();
+    ctx.strokeStyle = rgb(BP.colors.panelLine, op);
+    ctx.lineWidth = lw;
+
+    const hexH = sz * 2;
+    const hexW = Math.sqrt(3) * sz;
+    const rows = Math.ceil(H / (hexH * 0.75)) + 1;
+    const cols = Math.ceil(W / hexW) + 1;
+
+    for (let row = 0; row < rows; row++) {
+        for (let col = 0; col < cols; col++) {
+            const xOff = (row % 2) * (hexW / 2);
+            const hx = col * hexW + xOff;
+            const hy = row * hexH * 0.75;
+            drawHexagon(hx, hy, sz * 0.92);
+        }
+    }
+    ctx.restore();
+}
+
+function drawHexagon(cx, cy, r) {
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+        const angle = (Math.PI / 3) * i - Math.PI / 6;
+        const x = cx + r * Math.cos(angle);
+        const y = cy + r * Math.sin(angle);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.stroke();
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   LAYER 4: PANEL LINES (anatomical suit geometry)
+   ═══════════════════════════════════════════════════════════════ */
+
+function drawPanelLines(L) {
+    const {cx, chinY, neckBotY, shoulderY, shoulderL, shoulderR,
+           torsoTopW, torsoBotW, botY, headW, jawW, crownY, deltoidY} = L;
+    const P = BP.panels;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // ── CHEST V-PANELS ──
+    const vOriginY = P.chestVOriginYRatio * H;
+    const vAngle = P.chestVAngleDeg * Math.PI / 180;
+
+    for (let i = 0; i < P.chestPanelPairs; i++) {
+        const offset = i * P.chestPanelSpacing * torsoTopW;
+        const len = (botY - vOriginY) * (0.7 + i * 0.08);
+
+        // Right V-line
+        drawPanelLine(
+            cx + offset + 5, vOriginY,
+            cx + offset + 5 + Math.sin(vAngle) * len,
+            vOriginY + Math.cos(vAngle) * len
+        );
+        // Left V-line (mirror)
+        drawPanelLine(
+            cx - offset - 5, vOriginY,
+            cx - offset - 5 - Math.sin(vAngle) * len,
+            vOriginY + Math.cos(vAngle) * len
+        );
+    }
+
+    // ── CHEST CROSS-LINES ──
+    const crossAngle = P.chestCrossAngleDeg * Math.PI / 180;
+    for (let i = 0; i < P.chestCrossPairs; i++) {
+        const y = vOriginY + 30 + i * 45;
+        const halfW = torsoTopW * 0.25 * (1 + i * 0.15);
+
+        // Right cross
+        drawPanelLine(
+            cx + 8, y,
+            cx + halfW, y - Math.sin(crossAngle) * halfW * 0.4
+        );
+        // Left cross
+        drawPanelLine(
+            cx - 8, y,
+            cx - halfW, y - Math.sin(crossAngle) * halfW * 0.4
+        );
+    }
+
+    // ── CENTRAL VERTICAL LINE (sternum) ──
+    drawPanelLine(cx, vOriginY - 10, cx, botY, 1.0);
+
+    // ── COLLAR / YAKA LINES ──
+    // Right collar curve
+    drawCurvedPanelLine(
+        cx + 15, neckBotY + 5,
+        cx + torsoTopW * 0.25, neckBotY - 15,
+        shoulderR - 60, shoulderY + 10
+    );
+    // Left collar curve
+    drawCurvedPanelLine(
+        cx - 15, neckBotY + 5,
+        cx - torsoTopW * 0.25, neckBotY - 15,
+        shoulderL + 60, shoulderY + 10
+    );
+
+    // ── SHOULDER / DELTOID CURVES ──
+    for (let s = 0; s < P.shoulderCurveCount; s++) {
+        const inset = s * P.shoulderCurveSpacing * (shoulderR - cx) * 2;
+        // Right deltoid arc
+        drawCurvedPanelLine(
+            cx + torsoTopW * 0.22, shoulderY - 8 + s * 6,
+            shoulderR - 15 - inset, shoulderY - 10 + s * 4,
+            shoulderR - 5 - inset, deltoidY + 10 + s * 5
+        );
+        // Left deltoid arc
+        drawCurvedPanelLine(
+            cx - torsoTopW * 0.22, shoulderY - 8 + s * 6,
+            shoulderL + 15 + inset, shoulderY - 10 + s * 4,
+            shoulderL + 5 + inset, deltoidY + 10 + s * 5
+        );
+    }
+
+    // ── TORSO DIAGONAL LINES ──
+    const torsoAng = P.torsoAngleDeg * Math.PI / 180;
+    for (let i = 0; i < P.torsoPanelPairs; i++) {
+        const startY = vOriginY + 50 + i * 55;
+        const halfW = torsoTopW * 0.3;
+
+        // Right diagonal
+        drawPanelLine(
+            cx + 20, startY,
+            cx + halfW + 30, startY + Math.tan(torsoAng) * halfW
+        );
+        // Left diagonal
+        drawPanelLine(
+            cx - 20, startY,
+            cx - halfW - 30, startY + Math.tan(torsoAng) * halfW
+        );
+    }
+
+    // ── PECTORAL CURVES ──
+    // Right pec
+    drawCurvedPanelLine(
+        cx + 10, vOriginY + 5,
+        cx + torsoTopW * 0.18, vOriginY - 20,
+        cx + torsoTopW * 0.28, vOriginY + 40
+    );
+    // Left pec
+    drawCurvedPanelLine(
+        cx - 10, vOriginY + 5,
+        cx - torsoTopW * 0.18, vOriginY - 20,
+        cx - torsoTopW * 0.28, vOriginY + 40
+    );
+
+    // ── ARM CHEVRONS ──
+    for (let side = -1; side <= 1; side += 2) {
+        const shoulderX = side > 0 ? shoulderR : shoulderL;
+        const armCx = shoulderX + side * 3;
+        const armTop = deltoidY + 50;
+        const chevAngle = P.armChevronAngleDeg * Math.PI / 180;
+
+        for (let i = 0; i < P.armChevronCount; i++) {
+            const y = armTop + i * P.armChevronSpacing * H;
+            const halfW = BP.body.upperArmWidth * W * 0.35;
+
+            drawPanelLine(
+                armCx, y - Math.tan(chevAngle) * halfW,
+                armCx + side * halfW, y
+            );
+            drawPanelLine(
+                armCx, y + Math.tan(chevAngle) * halfW,
+                armCx + side * halfW, y
+            );
+        }
+    }
+
+    // ── ABDOMINAL HORIZONTAL LINES ──
+    for (let i = 1; i <= 3; i++) {
+        const y = vOriginY + 80 + i * 60;
+        const halfW = (torsoTopW * 0.5) * (1 - i * 0.08);
+        drawPanelLine(cx - halfW, y, cx + halfW, y, 0.7);
+    }
+
+    ctx.restore();
+}
+
+function drawPanelLine(x1, y1, x2, y2, opacityMul) {
+    const P = BP.panels;
+    const op = opacityMul || 1.0;
+
+    // Glow layer
+    ctx.save();
+    ctx.strokeStyle = rgb(P.lineActiveColor, P.glowOpacity * op *
+        (0.5 + 0.5 * Math.sin(animTime * Math.PI * 2 * BP.energy.pulseSpeedHz)));
+    ctx.lineWidth = P.glowWidthPx;
+    ctx.shadowColor = rgb(BP.colors.energyPrimary, 0.3);
+    ctx.shadowBlur = P.glowBlurPx;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Main line
+    ctx.strokeStyle = rgb(P.lineColor, 0.7 * op);
+    ctx.lineWidth = P.lineWidthPx;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+}
+
+function drawCurvedPanelLine(x1, y1, cpx, cpy, x2, y2, opacityMul) {
+    const P = BP.panels;
+    const op = opacityMul || 1.0;
+
+    // Glow
+    ctx.save();
+    ctx.strokeStyle = rgb(P.lineActiveColor, P.glowOpacity * op *
+        (0.5 + 0.5 * Math.sin(animTime * Math.PI * 2 * BP.energy.pulseSpeedHz)));
+    ctx.lineWidth = P.glowWidthPx;
+    ctx.shadowColor = rgb(BP.colors.energyPrimary, 0.3);
+    ctx.shadowBlur = P.glowBlurPx;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.quadraticCurveTo(cpx, cpy, x2, y2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Main
+    ctx.strokeStyle = rgb(P.lineColor, 0.7 * op);
+    ctx.lineWidth = P.lineWidthPx;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.quadraticCurveTo(cpx, cpy, x2, y2);
+    ctx.stroke();
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   LAYER 5: HELMET DETAILS
+   ═══════════════════════════════════════════════════════════════ */
+
+function drawHelmet(L) {
+    const {cx, crownY, chinY, headH, headW, jawW, templeY, cheekY, jawAngY, faceW} = L;
+    const HLM = BP.helmet;
+    const headR = headW / 2;
+
+    ctx.save();
+
+    // ── FOREHEAD V-LINES ──
+    const vAng = HLM.foreheadVAngleDeg * Math.PI / 180;
+    const vStartY = crownY + headH * HLM.foreheadVStartY;
+    const vLen = headH * HLM.foreheadVLength;
+    ctx.strokeStyle = rgb(BP.colors.panelLine, 0.65);
+    ctx.lineWidth = HLM.foreheadLineWidth;
+    ctx.lineCap = 'round';
+
+    // Central V
+    ctx.beginPath();
+    ctx.moveTo(cx, vStartY);
+    ctx.lineTo(cx + Math.sin(vAng) * vLen, vStartY + Math.cos(vAng) * vLen);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx, vStartY);
+    ctx.lineTo(cx - Math.sin(vAng) * vLen, vStartY + Math.cos(vAng) * vLen);
+    ctx.stroke();
+
+    // Side forehead curves
+    for (let s = -1; s <= 1; s += 2) {
+        for (let i = 1; i <= HLM.foreheadSideCount; i++) {
+            const offset = i * headR * 0.18;
+            const startX = cx + s * (headR * 0.15 + offset);
+            const startY = crownY + headH * 0.14 + i * 8;
+            const endX = cx + s * (headR * 0.5 + offset * 0.5);
+            const endY = crownY + headH * 0.38 + i * 5;
+            const cpX = cx + s * (headR * 0.35 + offset);
+            const cpY = startY - 10;
+
+            ctx.beginPath();
+            ctx.moveTo(startX, startY);
+            ctx.quadraticCurveTo(cpX, cpY, endX, endY);
+            ctx.stroke();
+        }
+    }
+
+    // ── BROW RIDGE ──
+    const browY = crownY + headH * HLM.browRidgeYRatio;
+    const browHalfW = faceW * HLM.browRidgeWidthRatio / 2;
+    ctx.strokeStyle = rgb(BP.colors.suitHighlight, 0.4);
+    ctx.lineWidth = HLM.browRidgeThickness;
+
+    // Right brow
+    ctx.beginPath();
+    ctx.moveTo(cx + 10, browY + 3);
+    ctx.quadraticCurveTo(cx + browHalfW * 0.6, browY - 8, cx + browHalfW, browY + 8);
+    ctx.stroke();
+    // Left brow
+    ctx.beginPath();
+    ctx.moveTo(cx - 10, browY + 3);
+    ctx.quadraticCurveTo(cx - browHalfW * 0.6, browY - 8, cx - browHalfW, browY + 8);
+    ctx.stroke();
+
+    // ── EYE SOCKETS ──
+    const eyeY = crownY + headH * HLM.eyeSlitYRatio;
+    const eyeSpacing = faceW * HLM.eyeSlitSpacingRatio;
+    const slitW = faceW * HLM.eyeSlitWidthRatio;
+    const slitH = headH * HLM.eyeSlitHeightRatio;
+    const socketScale = HLM.eyeSocketDepthRatio;
+    const tiltRad = HLM.eyeSlitTiltDeg * Math.PI / 180;
+
+    for (let side = -1; side <= 1; side += 2) {
+        const eyeCx = cx + side * eyeSpacing;
+
+        // Dark socket (larger area)
+        ctx.save();
+        ctx.translate(eyeCx, eyeY);
+        ctx.rotate(side * tiltRad);
+        ctx.fillStyle = rgb(BP.colors.eyeSocket, 0.85);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, slitW * socketScale / 2, slitH * socketScale * 2.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Eye slit glow
+        ctx.shadowColor = rgb(BP.colors.eyeGlow, HLM.eyeGlowOpacity);
+        ctx.shadowBlur = HLM.eyeGlowBlurPx;
+        ctx.fillStyle = rgb(BP.colors.eyeGlow, 0.6);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, slitW / 2 + 3, slitH / 2 + 3, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Eye slit core (bright)
+        ctx.shadowBlur = HLM.eyeGlowBlurPx * 0.5;
+        ctx.shadowColor = rgb(BP.colors.eyeCore, 0.8);
+        ctx.fillStyle = rgb(BP.colors.eyeCore, 0.95);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, slitW / 2, slitH / 2, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+    }
+
+    // ── NOSE RIDGE ──
+    const noseStartY = crownY + headH * HLM.noseRidgeYStartRatio;
+    const noseLen = headH * HLM.noseRidgeLenRatio;
+    ctx.strokeStyle = rgb(HLM.noseRidgeColor, 0.5);
+    ctx.lineWidth = HLM.noseRidgeWidthPx;
+    ctx.beginPath();
+    ctx.moveTo(cx, noseStartY);
+    ctx.lineTo(cx, noseStartY + noseLen);
+    ctx.stroke();
+
+    // Nose tip flare
+    ctx.beginPath();
+    ctx.moveTo(cx - 6, noseStartY + noseLen);
+    ctx.quadraticCurveTo(cx, noseStartY + noseLen + 6, cx + 6, noseStartY + noseLen);
+    ctx.strokeStyle = rgb(HLM.noseRidgeColor, 0.3);
+    ctx.stroke();
+
+    // ── CHEEK PANEL LINES ──
+    for (let side = -1; side <= 1; side += 2) {
+        for (let i = 0; i < HLM.cheekLineCount; i++) {
+            const startX = cx + side * (faceW * 0.15 + i * 12);
+            const startY = cheekY - 10 + i * 10;
+            const cpX = cx + side * (faceW * 0.30 + i * 8);
+            const cpY = cheekY + 10;
+            const endX = cx + side * (jawW * 0.4 + i * 6);
+            const endY = jawAngY + 10 + i * 8;
+
+            ctx.strokeStyle = rgb(BP.colors.panelLine, 0.45 - i * 0.1);
+            ctx.lineWidth = HLM.jawLineWidth;
+            ctx.beginPath();
+            ctx.moveTo(startX, startY);
+            ctx.quadraticCurveTo(cpX, cpY, endX, endY);
+            ctx.stroke();
+        }
+    }
+
+    // ── JAW LINE ──
+    ctx.strokeStyle = rgb(BP.colors.panelLine, 0.4);
+    ctx.lineWidth = HLM.jawLineWidth;
+    // Right jaw
+    ctx.beginPath();
+    ctx.moveTo(cx + jawW * 0.45, chinY - 5);
+    ctx.quadraticCurveTo(cx + jawW * 0.5, jawAngY + 5, cx + headR * 0.7, cheekY + 15);
+    ctx.stroke();
+    // Left jaw
+    ctx.beginPath();
+    ctx.moveTo(cx - jawW * 0.45, chinY - 5);
+    ctx.quadraticCurveTo(cx - jawW * 0.5, jawAngY + 5, cx - headR * 0.7, cheekY + 15);
+    ctx.stroke();
+
+    // ── CHIN PIECE ──
+    ctx.strokeStyle = rgb(BP.colors.panelLine, 0.35);
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(cx, chinY - 8, headW * HLM.chinCurveRadius, 0.3, Math.PI - 0.3);
+    ctx.stroke();
+
+    // ── CAT EARS ──
+    const earH = headH * HLM.earHeightRatio;
+    const earBaseW = headW * HLM.earBaseWidthRatio;
+    const earTipW = headW * HLM.earTipWidthRatio;
+    const earAngle = HLM.earAngleDeg * Math.PI / 180;
+    const earXOff = headR * HLM.earXOffsetRatio;
+
+    for (let side = -1; side <= 1; side += 2) {
+        const earBaseCx = cx + side * earXOff;
+        const earBaseY = crownY + 5;
+        const earTipX = earBaseCx + side * Math.sin(earAngle) * earH;
+        const earTipY = earBaseY - Math.cos(earAngle) * earH;
+
+        // Ear fill — sample approximate surrounding color
+        const earGrad = ctx.createLinearGradient(earBaseCx, earBaseY, earTipX, earTipY);
+        earGrad.addColorStop(0, rgb(BP.colors.suitSecondary));
+        earGrad.addColorStop(0.6, rgb(BP.colors.suitPrimary));
+        earGrad.addColorStop(1, rgb([20, 17, 28]));
+
+        ctx.fillStyle = earGrad;
+        ctx.strokeStyle = rgb(BP.colors.panelLine, 0.5);
+        ctx.lineWidth = 1.0;
+
+        // 5-point ear shape
+        ctx.beginPath();
+        // Base left
+        ctx.moveTo(earBaseCx - earBaseW * 0.5, earBaseY);
+        // Inner edge (concave)
+        const innerCpX = earBaseCx - earBaseW * 0.15 + side * earH * HLM.earInnerCurve * 0.3;
+        const innerCpY = earBaseY - earH * 0.5;
+        ctx.quadraticCurveTo(innerCpX, innerCpY, earTipX, earTipY);
+        // Outer edge
+        const outerCpX = earBaseCx + earBaseW * 0.3 + side * earH * 0.3;
+        const outerCpY = earBaseY - earH * 0.55;
+        ctx.quadraticCurveTo(outerCpX, outerCpY, earBaseCx + earBaseW * 0.5, earBaseY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Inner ear line
+        ctx.strokeStyle = rgb(BP.colors.panelLine, 0.3);
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(earBaseCx, earBaseY);
+        ctx.lineTo(earTipX * 0.7 + earBaseCx * 0.3, earTipY * 0.7 + earBaseY * 0.3);
+        ctx.stroke();
+    }
+
+    ctx.restore();
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   LAYER 6: NECKLACE (Vibranium fang V-formation)
+   ═══════════════════════════════════════════════════════════════ */
+
+function drawNecklace(L) {
+    const {cx, shoulderSpan} = L;
+    const N = BP.necklace;
+    const neckY = N.yPositionRatio * H;
+    const totalSpan = shoulderSpan * N.totalSpanRatio;
+    const halfSpan = totalSpan / 2;
+    const vHalfAngle = (N.vAngleDeg / 2) * Math.PI / 180;
+    const centerH = N.centerToothHeightPx;
+
+    ctx.save();
+
+    // ── CURVED BAND ──
+    const bandArcDepth = totalSpan * N.bandCurveRatio;
+    ctx.strokeStyle = rgb(BP.colors.chromeDark, 0.8);
+    ctx.lineWidth = N.bandWidthPx;
+    ctx.beginPath();
+    ctx.moveTo(cx - halfSpan, neckY);
+    ctx.quadraticCurveTo(cx, neckY + bandArcDepth, cx + halfSpan, neckY);
+    ctx.stroke();
+
+    // Inner band highlight
+    ctx.strokeStyle = rgb(BP.colors.chromeMid, 0.4);
+    ctx.lineWidth = N.bandWidthPx * 0.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - halfSpan, neckY - 1);
+    ctx.quadraticCurveTo(cx, neckY + bandArcDepth - 1, cx + halfSpan, neckY - 1);
+    ctx.stroke();
+
+    // ── FANGS ──
+    const toothCount = N.toothCount;
+    const halfCount = Math.floor(toothCount / 2);
+
+    for (let i = 0; i < toothCount; i++) {
+        // Map index to position: 0 = center, ±1,±2,±3
+        const idx = i - halfCount;  // -3, -2, -1, 0, 1, 2, 3
+        const absIdx = Math.abs(idx);
+
+        // Position along V with power-curve spacing
+        const t = absIdx / halfCount;  // 0 to 1
+        const tCurved = Math.pow(t, 1 / N.spacingPower);
+        const sign = idx >= 0 ? 1 : -1;
+
+        // V-shape: fangs hang lower at center
+        const xOff = sign * tCurved * halfSpan;
+        const yOff = bandArcDepth * (1 - tCurved * 0.5); // Band sag at center
+        const fangX = cx + xOff;
+        const fangBaseY = neckY + yOff;
+
+        // Height falloff: center fang is tallest
+        const heightMul = 1 - Math.pow(t, N.heightFalloffPower) * 0.50;
+        const fangH = centerH * heightMul;
+        const fangW = fangH * N.toothWidthHeightRatio;
+
+        // Fang base angle
+        const baseAng = N.toothBaseAngle * Math.PI / 180;
+        const splayX = Math.sin(baseAng) * fangH * 0.1 * sign;
+
+        drawFang(fangX + splayX, fangBaseY, fangW, fangH, idx, halfCount);
+    }
+
+    ctx.restore();
+}
+
+function drawFang(cx, baseY, w, h, idx, halfCount) {
+    const N = BP.necklace;
+    const halfW = w / 2;
+    const tipY = baseY + h;
+    const c = BP.colors;
+
+    // Fang gradient (dark base → bright tip)
+    const grad = ctx.createLinearGradient(cx, baseY, cx, tipY);
+    grad.addColorStop(0, rgb(c.chromeDeep));
+    grad.addColorStop(N.innerHighlightRatio, rgb(c.chromeMid));
+    grad.addColorStop(0.65, rgb(c.chromeBright));
+    grad.addColorStop(1, rgb(c.chromeMid));
+
+    ctx.fillStyle = grad;
+    ctx.strokeStyle = rgb(c.chromeDark, 0.6);
+    ctx.lineWidth = 0.8;
+
+    // 5-point fang shape: trapezoid top + triangle bottom
+    const midY = baseY + h * 0.35;
+    const midHalfW = halfW * 0.7;
+
+    ctx.beginPath();
+    ctx.moveTo(cx - halfW, baseY);               // Top-left
+    ctx.lineTo(cx + halfW, baseY);               // Top-right
+    ctx.lineTo(cx + midHalfW, midY);             // Mid-right (trapezoid)
+    ctx.lineTo(cx, tipY);                        // Tip (sharp point)
+    ctx.lineTo(cx - midHalfW, midY);             // Mid-left
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner highlight line
+    ctx.strokeStyle = rgb(c.chromeBright, 0.3);
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(cx, baseY + 2);
+    ctx.lineTo(cx, tipY - 2);
+    ctx.stroke();
+
+    // Edge darkening
+    const edgeDarken = N.edgeDarkenRatio;
+    ctx.fillStyle = rgb([0, 0, 0], 1 - edgeDarken);
+    ctx.beginPath();
+    ctx.moveTo(cx - halfW, baseY);
+    ctx.lineTo(cx - midHalfW, midY);
+    ctx.lineTo(cx - midHalfW * 0.3, midY);
+    ctx.lineTo(cx - halfW * 0.3, baseY);
+    ctx.closePath();
+    ctx.fill();
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   LAYER 7: EDGE GLOW (Vibranium energy on body outline)
+   ═══════════════════════════════════════════════════════════════ */
+
+function drawEdgeGlow(bodyPath) {
+    const E = BP.energy;
+    const pulse = E.pulseMinBright +
+        (E.pulseMaxBright - E.pulseMinBright) *
+        (0.5 + 0.5 * Math.sin(animTime * Math.PI * 2 * E.pulseSpeedHz));
+
+    ctx.save();
+    ctx.strokeStyle = rgb(E.edgeGlowColor, E.edgeGlowIntensity * pulse);
+    ctx.lineWidth = E.edgeGlowWidthPx;
+    ctx.shadowColor = rgb(BP.colors.energyBright, 0.5 * pulse);
+    ctx.shadowBlur = E.edgeGlowWidthPx * 2;
+    ctx.stroke(bodyPath);
+
+    // Second pass — tighter glow
+    ctx.strokeStyle = rgb(BP.colors.energyBright, E.edgeGlowIntensity * pulse * 0.4);
+    ctx.lineWidth = E.edgeGlowWidthPx * 0.4;
+    ctx.shadowBlur = E.edgeGlowWidthPx * 0.8;
+    ctx.stroke(bodyPath);
+    ctx.restore();
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   LAYER 8: SPECULAR HIGHLIGHTS (light catch on curved surfaces)
+   ═══════════════════════════════════════════════════════════════ */
+
+function drawSpecular(L) {
+    const {cx, crownY, shoulderL, shoulderR, shoulderY, chinY, deltoidY} = L;
+    const S = BP.surface;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+
+    // Specular spots at key curvature points
+    const specularPoints = [
+        // Forehead (subtle)
+        { x: cx, y: crownY + 40, r: S.specularSizePx * 1.2, i: S.specularIntensity * 0.5 },
+        // Right shoulder
+        { x: shoulderR - 25, y: shoulderY + 5, r: S.specularSizePx, i: S.specularIntensity * 0.7 },
+        // Left shoulder
+        { x: shoulderL + 25, y: shoulderY + 5, r: S.specularSizePx, i: S.specularIntensity * 0.7 },
+        // Right upper chest
+        { x: cx + 80, y: shoulderY + 60, r: S.specularSizePx * 0.8, i: S.specularIntensity * 0.4 },
+        // Left upper chest
+        { x: cx - 80, y: shoulderY + 60, r: S.specularSizePx * 0.8, i: S.specularIntensity * 0.4 },
+        // Right deltoid
+        { x: shoulderR + 5, y: deltoidY + 15, r: S.specularSizePx * 0.6, i: S.specularIntensity * 0.3 },
+        // Left deltoid
+        { x: shoulderL - 5, y: deltoidY + 15, r: S.specularSizePx * 0.6, i: S.specularIntensity * 0.3 },
+        // Cheekbone right
+        { x: cx + 45, y: crownY + 110, r: S.specularSizePx * 0.5, i: S.specularIntensity * 0.25 },
+        // Cheekbone left
+        { x: cx - 45, y: crownY + 110, r: S.specularSizePx * 0.5, i: S.specularIntensity * 0.25 },
+    ];
+
+    for (const sp of specularPoints) {
+        const grad = ctx.createRadialGradient(sp.x, sp.y, 0, sp.x, sp.y, sp.r);
+        grad.addColorStop(0, rgb(BP.colors.suitHighlight, sp.i));
+        grad.addColorStop(0.5, rgb(BP.colors.suitTertiary, sp.i * 0.3));
+        grad.addColorStop(1, rgb(BP.colors.suitPrimary, 0));
+        ctx.fillStyle = grad;
+        ctx.fillRect(sp.x - sp.r, sp.y - sp.r, sp.r * 2, sp.r * 2);
+    }
+
+    ctx.restore();
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   LAYER 9: VIGNETTE
+   ═══════════════════════════════════════════════════════════════ */
+
+function drawVignette() {
+    const grad = ctx.createRadialGradient(W/2, H*0.4, W*0.25, W/2, H*0.4, W*0.85);
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(0.7, 'rgba(0,0,0,0.15)');
+    grad.addColorStop(1, 'rgba(0,0,0,0.55)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   MAIN RENDER FUNCTION
+   ═══════════════════════════════════════════════════════════════ */
+
+function render(timestamp) {
+    const dt = (timestamp - lastFrameTime) / 1000;
+    lastFrameTime = timestamp;
+    animTime += dt;
+
+    ctx.clearRect(0, 0, W, H);
+
+    // Compute landmarks
+    const L = computeBodyLandmarks();
+
+    // Create body path
+    const bodyPath = createBodyPath(L);
+
+    // Layer 0: Background
+    drawBackground();
+
+    // Layer 1-3: Body with suit texture
+    ctx.save();
+    ctx.clip(bodyPath);
+
+    // Layer 2: Base suit texture
+    drawSuitTexture(L);
+
+    // Layer 3: Hex micro-pattern
+    drawHexPattern();
+
+    // Layer 8: Specular (inside clip)
+    drawSpecular(L);
+
+    // Layer 4: Panel lines
+    drawPanelLines(L);
+
+    ctx.restore();
+
+    // Layer 5: Helmet details (rendered on top)
+    ctx.save();
+    // Create head-only clip for helmet
+    const headPath = new Path2D();
+    const headR = L.headW / 2;
+    headPath.moveTo(L.cx, L.crownY - 20);  // Extra space for ears
+    headPath.bezierCurveTo(
+        L.cx + headR * 0.65, L.crownY - 22,
+        L.cx + headR * 1.02, L.crownY + (L.templeY - L.crownY) * 0.55,
+        L.cx + headR, L.templeY
+    );
+    headPath.bezierCurveTo(
+        L.cx + headR * 0.98, L.cheekY,
+        L.cx + L.jawW * 0.54, L.jawAngY - 10,
+        L.cx + L.jawW * 0.5, L.jawAngY
+    );
+    headPath.bezierCurveTo(
+        L.cx + L.jawW * 0.43, L.jawAngY + 18,
+        L.cx + L.jawW * 0.23, L.chinY - 2,
+        L.cx, L.chinY + 5
+    );
+    headPath.bezierCurveTo(
+        L.cx - L.jawW * 0.23, L.chinY - 2,
+        L.cx - L.jawW * 0.43, L.jawAngY + 18,
+        L.cx - L.jawW * 0.5, L.jawAngY
+    );
+    headPath.bezierCurveTo(
+        L.cx - L.jawW * 0.54, L.jawAngY - 10,
+        L.cx - headR * 0.98, L.cheekY,
+        L.cx - headR, L.templeY
+    );
+    headPath.bezierCurveTo(
+        L.cx - headR * 1.02, L.crownY + (L.templeY - L.crownY) * 0.55,
+        L.cx - headR * 0.65, L.crownY - 22,
+        L.cx, L.crownY - 20
+    );
+    headPath.closePath();
+    drawHelmet(L);
+    ctx.restore();
+
+    // Layer 6: Necklace (on top, unclipped)
+    drawNecklace(L);
+
+    // Layer 7: Edge glow
+    drawEdgeGlow(bodyPath);
+
+    // Layer 9: Vignette
+    drawVignette();
+
+    requestAnimationFrame(render);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   PARAMETER DISPLAY PANEL
+   ═══════════════════════════════════════════════════════════════ */
+
+function buildParamsPanel() {
+    const panel = document.getElementById('params-section');
+
+    const categories = [
+        {
+            title: 'RENK PALETİ — Kostüm Yüzeyi',
+            params: [
+                ['suitPrimary', 'Ana baz renk (RGB)', BP.colors.suitPrimary, 'color'],
+                ['suitSecondary', 'Orta ton paneller', BP.colors.suitSecondary, 'color'],
+                ['suitTertiary', 'Kabarık yüzey', BP.colors.suitTertiary, 'color'],
+                ['suitHighlight', 'Speküler vurgu', BP.colors.suitHighlight, 'color'],
+            ]
+        },
+        {
+            title: 'RENK PALETİ — Panel Çizgileri',
+            params: [
+                ['panelRecessed', 'Derin oluk gölgesi', BP.colors.panelRecessed, 'color'],
+                ['panelLine', 'Standart panel hattı', BP.colors.panelLine, 'color'],
+                ['panelActive', 'Vibranium aktif enerji', BP.colors.panelActive, 'color'],
+            ]
+        },
+        {
+            title: 'RENK PALETİ — Metalik Krom',
+            params: [
+                ['chromeBright', 'Parlak krom yansıma', BP.colors.chromeBright, 'color'],
+                ['chromeMid', 'Orta krom', BP.colors.chromeMid, 'color'],
+                ['chromeDark', 'Krom gölge', BP.colors.chromeDark, 'color'],
+            ]
+        },
+        {
+            title: 'RENK PALETİ — Göz & Enerji',
+            params: [
+                ['eyeCore', 'Göz yarığı merkez', BP.colors.eyeCore, 'color'],
+                ['eyeGlow', 'Göz parıltısı', BP.colors.eyeGlow, 'color'],
+                ['eyeSocket', 'Göz çukuru (koyu)', BP.colors.eyeSocket, 'color'],
+                ['energyPrimary', 'Ana mor enerji', BP.colors.energyPrimary, 'color'],
+                ['energyBright', 'Parlak kenar moru', BP.colors.energyBright, 'color'],
+            ]
+        },
+        {
+            title: 'VÜCUT ORANLARI',
+            params: [
+                ['headCenterX', 'Baş merkez X', BP.body.headCenterX, 'ratio'],
+                ['crownY', 'Tepe noktası Y', BP.body.crownY, 'ratio'],
+                ['chinY', 'Çene Y', BP.body.chinY, 'ratio'],
+                ['headWidthRatio', 'Baş genişlik / canvas', BP.body.headWidthRatio, 'ratio'],
+                ['jawWidthRatio', 'Çene genişlik / canvas', BP.body.jawWidthRatio, 'ratio'],
+                ['shoulderSpan', 'Omuz açıklığı / canvas', BP.body.shoulderSpan, 'ratio'],
+                ['torsoTopWidth', 'Göğüs genişliği / canvas', BP.body.torsoTopWidth, 'ratio'],
+                ['neckWidthTop', 'Boyun üst genişlik', BP.body.neckWidthTop, 'ratio'],
+                ['neckWidthBot', 'Boyun alt genişlik', BP.body.neckWidthBot, 'ratio'],
+                ['upperArmWidth', 'Üst kol genişliği', BP.body.upperArmWidth, 'ratio'],
+            ]
+        },
+        {
+            title: 'KASK — Kedi Kulakları',
+            params: [
+                ['earCount', 'Kulak sayısı', BP.helmet.earCount, 'int'],
+                ['earHeightRatio', 'Kulak yüksekliği / baş', BP.helmet.earHeightRatio, 'ratio'],
+                ['earBaseWidthRatio', 'Kulak taban genişliği', BP.helmet.earBaseWidthRatio, 'ratio'],
+                ['earAngleDeg', 'Dışa eğim açısı', BP.helmet.earAngleDeg, 'deg'],
+                ['earXOffsetRatio', 'Yatay konum ofseti', BP.helmet.earXOffsetRatio, 'ratio'],
+                ['earInnerCurve', 'İç kenar içbükeyliği', BP.helmet.earInnerCurve, 'ratio'],
+            ]
+        },
+        {
+            title: 'KASK — Göz Yarıkları',
+            params: [
+                ['eyeSlitWidthRatio', 'Yarık genişliği / yüz', BP.helmet.eyeSlitWidthRatio, 'ratio'],
+                ['eyeSlitHeightRatio', 'Yarık yüksekliği / yüz', BP.helmet.eyeSlitHeightRatio, 'ratio'],
+                ['eyeSlitYRatio', 'Dikey konum (tepeden)', BP.helmet.eyeSlitYRatio, 'ratio'],
+                ['eyeSlitTiltDeg', 'Yukarı eğim açısı', BP.helmet.eyeSlitTiltDeg, 'deg'],
+                ['eyeSlitSpacingRatio', 'Yarıklar arası mesafe', BP.helmet.eyeSlitSpacingRatio, 'ratio'],
+                ['eyeGlowBlurPx', 'Parıltı bulanıklık yarıçapı', BP.helmet.eyeGlowBlurPx, 'px'],
+            ]
+        },
+        {
+            title: 'KASK — Yüz Detayları',
+            params: [
+                ['foreheadVAngleDeg', 'Alın V-çizgi açısı', BP.helmet.foreheadVAngleDeg, 'deg'],
+                ['foreheadVLength', 'V-çizgi uzunluğu / baş', BP.helmet.foreheadVLength, 'ratio'],
+                ['noseRidgeLenRatio', 'Burun çıkıntı uzunluğu', BP.helmet.noseRidgeLenRatio, 'ratio'],
+                ['browRidgeYRatio', 'Kaş çıkıntısı Y konumu', BP.helmet.browRidgeYRatio, 'ratio'],
+                ['browRidgeWidthRatio', 'Kaş çıkıntısı genişliği', BP.helmet.browRidgeWidthRatio, 'ratio'],
+                ['chinCurveRadius', 'Çene eğrisi yarıçapı', BP.helmet.chinCurveRadius, 'ratio'],
+            ]
+        },
+        {
+            title: 'KOLYE — Vibranium Dişler',
+            params: [
+                ['toothCount', 'Diş sayısı', BP.necklace.toothCount, 'int'],
+                ['centerToothHeightPx', 'Merkez diş yüksekliği', BP.necklace.centerToothHeightPx, 'px'],
+                ['toothWidthHeightRatio', 'Diş G/Y oranı', BP.necklace.toothWidthHeightRatio, 'ratio'],
+                ['vAngleDeg', 'V-formasyon açıklık açısı', BP.necklace.vAngleDeg, 'deg'],
+                ['bandWidthPx', 'Bağlantı bandı kalınlığı', BP.necklace.bandWidthPx, 'px'],
+                ['spacingPower', 'Aralık güç eğrisi', BP.necklace.spacingPower, 'float'],
+                ['heightFalloffPower', 'Yükseklik azalma gücü', BP.necklace.heightFalloffPower, 'float'],
+                ['gradientStops', 'Gradyan durağı sayısı', BP.necklace.gradientStops, 'int'],
+            ]
+        },
+        {
+            title: 'PANEL ÇİZGİLERİ — Göğüs',
+            params: [
+                ['lineWidthPx', 'Çizgi kalınlığı', BP.panels.lineWidthPx, 'px'],
+                ['chestVAngleDeg', 'Göğüs V açısı (dikey\'den)', BP.panels.chestVAngleDeg, 'deg'],
+                ['chestPanelPairs', 'Göğüs panel çifti sayısı', BP.panels.chestPanelPairs, 'int'],
+                ['chestCrossAngleDeg', 'Çapraz çizgi açısı', BP.panels.chestCrossAngleDeg, 'deg'],
+                ['chestCrossPairs', 'Çapraz çizgi çifti', BP.panels.chestCrossPairs, 'int'],
+            ]
+        },
+        {
+            title: 'PANEL ÇİZGİLERİ — Omuz & Kol',
+            params: [
+                ['shoulderCurveCount', 'Deltoid eğri sayısı', BP.panels.shoulderCurveCount, 'int'],
+                ['torsoAngleDeg', 'Gövde çapraz açısı', BP.panels.torsoAngleDeg, 'deg'],
+                ['armChevronAngleDeg', 'Kol şerit açısı', BP.panels.armChevronAngleDeg, 'deg'],
+                ['armChevronCount', 'Kol şerit sayısı', BP.panels.armChevronCount, 'int'],
+            ]
+        },
+        {
+            title: 'PANEL ÇİZGİLERİ — Mikro Desen',
+            params: [
+                ['hexSizePx', 'Altıgen hücre boyutu', BP.panels.hexSizePx, 'px'],
+                ['hexLineWidthPx', 'Altıgen çizgi kalınlığı', BP.panels.hexLineWidthPx, 'px'],
+                ['hexOpacity', 'Altıgen opaklık', BP.panels.hexOpacity, 'float'],
+            ]
+        },
+        {
+            title: 'ENERJİ EFEKTLERİ',
+            params: [
+                ['edgeGlowWidthPx', 'Kenar parıltı genişliği', BP.energy.edgeGlowWidthPx, 'px'],
+                ['edgeGlowIntensity', 'Kenar parıltı yoğunluğu', BP.energy.edgeGlowIntensity, 'float'],
+                ['pulseSpeedHz', 'Nabız hızı', BP.energy.pulseSpeedHz, 'hz'],
+                ['pulseMinBright', 'Min nabız parlaklığı', BP.energy.pulseMinBright, 'float'],
+                ['ambientHaloRadiusPx', 'Ortam halo yarıçapı', BP.energy.ambientHaloRadiusPx, 'px'],
+            ]
+        },
+        {
+            title: 'YÜZEY MALZEMESİ',
+            params: [
+                ['luminanceMin', 'Min parlaklık (0-255)', BP.surface.luminanceMin, 'int'],
+                ['luminanceMax', 'Max parlaklık (0-255)', BP.surface.luminanceMax, 'int'],
+                ['luminanceGamma', 'Gamma eğrisi', BP.surface.luminanceGamma, 'float'],
+                ['noiseAmplitudeLum', 'Yüzey gürültü genliği', BP.surface.noiseAmplitudeLum, 'int'],
+                ['tintR', 'Kırmızı kanal çarpanı', BP.surface.tintR, 'float'],
+                ['tintG', 'Yeşil kanal çarpanı', BP.surface.tintG, 'float'],
+                ['tintB', 'Mavi kanal çarpanı', BP.surface.tintB, 'float'],
+                ['specularIntensity', 'Speküler parlaklık', BP.surface.specularIntensity, 'float'],
+                ['fresnelPower', 'Fresnel üs değeri', BP.surface.fresnelPower, 'float'],
+            ]
+        },
+    ];
+
+    let html = '';
+    for (const cat of categories) {
+        html += `<div class="param-category"><h3>${cat.title}</h3>`;
+        for (const [key, label, value, type] of cat.params) {
+            let valHtml = '';
+            if (type === 'color') {
+                const cssColor = `rgb(${value[0]},${value[1]},${value[2]})`;
+                valHtml = `<span class="param-value color-swatch"><span class="swatch" style="background:${cssColor}"></span>[${value.join(', ')}]</span>`;
+            } else if (type === 'ratio') {
+                valHtml = `<span class="param-value">${value.toFixed(3)}</span>`;
+            } else if (type === 'deg') {
+                valHtml = `<span class="param-value">${value}<span class="param-unit">°</span></span>`;
+            } else if (type === 'px') {
+                valHtml = `<span class="param-value">${value}<span class="param-unit">px</span></span>`;
+            } else if (type === 'hz') {
+                valHtml = `<span class="param-value">${value}<span class="param-unit">Hz</span></span>`;
+            } else if (type === 'float') {
+                valHtml = `<span class="param-value">${typeof value === 'number' ? value.toFixed(2) : value}</span>`;
+            } else {
+                valHtml = `<span class="param-value">${value}</span>`;
+            }
+            html += `<div class="param-row"><span class="param-name">${label}</span>${valHtml}</div>`;
+        }
+        html += '</div>';
+    }
+
+    // Summary stats
+    let totalParams = 0;
+    for (const cat of categories) totalParams += cat.params.length;
+    html += `<div class="param-category"><h3>ÖZET</h3>`;
+    html += `<div class="param-row"><span class="param-name">Toplam parametre sayısı</span><span class="param-value">${totalParams}</span></div>`;
+    html += `<div class="param-row"><span class="param-name">Kategori sayısı</span><span class="param-value">${categories.length}</span></div>`;
+    html += `<div class="param-row"><span class="param-name">Canvas boyutu</span><span class="param-value">${W}×${H}<span class="param-unit">px</span></span></div>`;
+    html += `<div class="param-row"><span class="param-name">Render katmanı</span><span class="param-value">9</span></div>`;
+    html += `<div class="param-row"><span class="param-name">Animasyon</span><span class="param-value">Enerji nabzı (${BP.energy.pulseSpeedHz} Hz)</span></div>`;
+    html += '</div>';
+
+    panel.innerHTML = html;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   INITIALIZATION
+   ═══════════════════════════════════════════════════════════════ */
+
+buildParamsPanel();
+requestAnimationFrame(render);
+
+    </script>
+</body>
+</html>

@@ -1,0 +1,83 @@
+{
+  "resolution": "1200x1600",
+  "render_time_s": 4.0,
+  "body_profile_points": 43,
+  "suit_base_rgb": [
+    31,
+    30,
+    26
+  ],
+  "suit_highlight_rgb": [
+    54,
+    50,
+    47
+  ],
+  "purple_tint_rgb": [
+    60,
+    30,
+    70
+  ],
+  "silver_rgb": [
+    200,
+    200,
+    210
+  ],
+  "eye_glow_rgb": [
+    220,
+    225,
+    235
+  ],
+  "necklace_rgb": [
+    190,
+    195,
+    205
+  ],
+  "bg_rgb": [
+    8,
+    6,
+    12
+  ],
+  "key_light": {
+    "dir": [
+      0.4,
+      -0.6,
+      0.7
+    ],
+    "intensity": 1.3
+  },
+  "fill_light": {
+    "dir": [
+      -0.5,
+      -0.3,
+      0.5
+    ],
+    "intensity": 0.35
+  },
+  "rim_light": {
+    "dir": [
+      0.0,
+      -0.2,
+      -1.0
+    ],
+    "intensity": 0.9
+  },
+  "ambient": 0.1,
+  "spec_power": 64,
+  "spec_strength": 0.45,
+  "panel_groove_depth": 0.3,
+  "panel_line_count": 26,
+  "hex_scale_px": 12,
+  "hex_strength": 0.04,
+  "necklace_segments": 20,
+  "necklace_y": 0.268,
+  "eye_y": 0.127,
+  "ear_height_ratio": 0.04,
+  "ao_strength": 0.4,
+  "rim_glow_strength": 0.1,
+  "bloom_sigma": 18,
+  "bloom_strength": 0.12,
+  "grain_sigma": 0.006,
+  "vignette_strength": 0.22,
+  "muscle_bumps": 16,
+  "total_params": 35
+}

@@ -161,23 +161,27 @@ class ParticleSystem:
         if np.any(retreating):
             self._update_retreating(retreating, dt)
         # ── Faz bazlı renk güncelleme ──────────────────────
-        # Flying: parlak mor (nano-enerji görünümü — görünür)
+        # Flying: koyu mor enerji akışı
         fly_mask = self.alive & (self.phase == PHASE_FLYING)
         if np.any(fly_mask):
             self.color[fly_mask] = np.array(cfg.COLOR_PARTICLE_FLYING, dtype=np.uint8)
-            self.size[fly_mask] = np.clip(self.size[fly_mask], 3.0, cfg.PARTICLE_MAX_SIZE)
+            self.size[fly_mask] = np.clip(self.size[fly_mask], cfg.PARTICLE_MIN_SIZE, cfg.PARTICLE_MAX_SIZE)
 
-        # Settling: sönen mor
+        # Settling: hızla sönen — zırha karışıyor
         sett_mask = self.alive & (self.phase == PHASE_SETTLING)
         if np.any(sett_mask):
             self.color[sett_mask] = np.array(cfg.COLOR_PARTICLE_SETTLING, dtype=np.uint8)
+            self.alpha[np.where(sett_mask)[0]] *= 0.92  # her frame'de sönüyor
 
         # Retreating: geri çekilme glow
         ret_mask = self.alive & (self.phase == PHASE_RETREATING)
         if np.any(ret_mask):
             self.color[ret_mask] = np.array(cfg.COLOR_PARTICLE_RETREAT, dtype=np.uint8)
 
-        # Settled: koyu renkler (_update_settling içinde geçişte atanır)
+        # Settled: tamamen görünmez — zırh malzemesiyle birleşmiş
+        settled_mask = self.alive & (self.phase == PHASE_SETTLED)
+        if np.any(settled_mask):
+            self.alpha[np.where(settled_mask)[0]] = 0.0
         # ── İstatistik ──────────────────────────────────────
         self.active_count = int(np.sum(self.alive))
         self.settled_count = int(np.sum(self.alive & (self.phase == PHASE_SETTLED)))
@@ -238,16 +242,9 @@ class ParticleSystem:
         if len(close_idx) > 0:
             self.phase[close_idx] = PHASE_SETTLED
             self.vel[close_idx] = 0
-            self.alpha[close_idx] = 1.0
-            # Yerleşen parçacıklar: koyu metalik renk (zırha karışır)
-            base_colors = np.array([
-                cfg.COLOR_NANO_BLACK,
-                cfg.COLOR_NANO_DARK,
-                cfg.COLOR_DARK_PURPLE,
-            ], dtype=np.uint8)
-            weights = np.random.choice(3, size=len(close_idx), p=[0.70, 0.20, 0.10])
-            self.color[close_idx] = base_colors[weights]
-            self.size[close_idx] = np.clip(self.size[close_idx], 1.5, 2.5)
+            self.alpha[close_idx] = 0.0  # settled → görünmez
+            self.color[close_idx] = np.array(cfg.COLOR_NANO_BLACK, dtype=np.uint8)
+            self.size[close_idx] = 1.0
 
     def _update_retreating(self, mask: np.ndarray, dt: float):
         """Reservoir'a geri dönüş."""
